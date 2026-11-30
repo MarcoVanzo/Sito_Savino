@@ -14,6 +14,7 @@ use App\Http\Middleware\UsaLIpDelClienteDiDigitalOcean;
 use App\Support\HostFidati;
 use App\Support\IndirizziPerLingua;
 use App\Support\RedirectGestiti;
+use App\Support\SondaDiUnoScanner;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -145,6 +146,13 @@ return Application::configure(basePath: dirname(__DIR__))
                 return back()->with('error', __($response->getStatusCode() === 419
                     ? 'messages.errori.pagina_scaduta'
                     : 'messages.errori.troppi_tentativi'));
+            }
+
+            // Gli scanner (`/.env`, `/secrets.yml`…) prendono un 404 di testo:
+            // la pagina d'errore costa quanto una pagina vera e a centinaia
+            // al minuto occupava il web (504 del 30/11/2026).
+            if ($response->getStatusCode() === 404 && SondaDiUnoScanner::riconosce($request)) {
+                return response('Not Found', 404, ['Content-Type' => 'text/plain; charset=UTF-8']);
             }
 
             // Renderizza errori HTTP come pagine Inertia con il design del sito
