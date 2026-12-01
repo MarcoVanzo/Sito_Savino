@@ -195,10 +195,15 @@ class CmsResourcesSmokeTest extends TestCase
     #[Test]
     public function il_testo_di_un_elenco_annidato_nella_notizia_si_aggiorna(): void
     {
+        // Il percorso deve esistere davvero: da Filament 5.12 il RichEditor
+        // ripulisce lo stato e scarta i nodi creati da un percorso inventato.
+        $post = Post::first();
+        $post->setTranslation('content', 'it', '<ul><li><p>Primo</p><ul><li><p>Annidato</p></li></ul></li></ul>')->save();
         $percorso = 'data.content.content.0.content.0.content.1.content.0.content.0.content.0.text';
 
         Livewire::actingAs($this->admin)
-            ->test(Resources\PostResource\Pages\EditPost::class, ['record' => Post::first()->getKey()])
+            ->test(Resources\PostResource\Pages\EditPost::class, ['record' => $post->getKey()])
+            ->assertSet($percorso, 'Annidato')
             ->set($percorso, 'Testo')
             ->assertSuccessful()
             ->assertSet($percorso, 'Testo');
@@ -214,5 +219,21 @@ class CmsResourcesSmokeTest extends TestCase
         Livewire::actingAs($this->admin)
             ->test(Resources\PlayerResource\Pages\EditPlayer::class, ['record' => Player::first()->getKey()])
             ->assertSuccessful();
+    }
+
+    /**
+     * Da Filament 5.12 un TextInput non numerico rifiuta un intero: l'ID della
+     * Lega (bigint, solo in lettura) bloccava il salvataggio delle squadre
+     * agganciate dal sync.
+     */
+    #[Test]
+    public function una_squadra_agganciata_alla_lega_si_salva(): void
+    {
+        $squadra = Team::factory()->create(['lvf_club_id' => 710955]);
+
+        Livewire::actingAs($this->admin)
+            ->test(Resources\TeamResource\Pages\EditTeam::class, ['record' => $squadra->getKey()])
+            ->call('save')
+            ->assertHasNoFormErrors();
     }
 }

@@ -148,6 +148,9 @@ class AuctionResource extends Resource
                                     ->disabled(),
                                 TextInput::make('current_winner_attempt')
                                     ->label('Tentativo Vincitore')
+                                    // Intero in colonna: da Filament 5.12 un TextInput
+                                    // non numerico rifiuta i valori che non sono testo.
+                                    ->numeric()
                                     ->disabled(),
                                 DateTimePicker::make('winner_checkout_deadline')
                                     ->label('Scadenza Checkout Vincitore')
