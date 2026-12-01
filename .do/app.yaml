@@ -627,7 +627,9 @@ workers:
   instance_count: 1
   instance_size_slug: apps-s-1vcpu-0.5gb
   name: worker
-  run_command: php artisan queue:work --queue=default,ai --sleep=3 --tries=3 --max-time=3600
+  # worker.sh fa ripartire queue:work dentro il container: le sue uscite
+  # previste non contano come riavvii (allarme RESTART_COUNT qui sopra).
+  run_command: bash worker.sh --queue=default,ai --sleep=3 --tries=3 --max-time=3600
     --max-jobs=100 --memory=384
 
 # Il pianificatore ha un componente suo. Prima girava dentro il container web,

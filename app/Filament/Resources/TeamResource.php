@@ -158,6 +158,8 @@ class TeamResource extends Resource
                     ->schema([
                         TextInput::make('lvf_club_id')
                             ->label('ID club Lega')
+                            // bigint: da Filament 5.12 un TextInput non numerico rifiuta gli interi.
+                            ->numeric()
                             ->disabled()
                             ->dehydrated(false)
                             ->placeholder('non agganciata')
