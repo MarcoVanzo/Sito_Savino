@@ -6,6 +6,8 @@
 .phpactor.json
 .phpunit.result.cache
 /.codex
+# Worktree locali creati da scripts/prepara-worktree.sh e da Claude Code.
+/.claude/worktrees/
 /.cursor/
 /.idea
 /.nova
