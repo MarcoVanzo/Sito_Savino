@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\GameStatus;
+use App\Http\Middleware\CachePublicResponse;
 use App\Models\Evento;
 use App\Models\Game;
 use App\Models\SiteSetting;
@@ -11,6 +12,7 @@ use App\Models\Team;
 use App\Support\MatchDay;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -325,6 +327,41 @@ class HomepageGoLiveTest extends TestCase
 
         $this->get('/en')->assertInertia(fn (AssertableInertia $page) => $page
             ->where('eventi.0.titolo', 'Festa dei tifosi')
+        );
+    }
+
+    #[Test]
+    public function il_banner_promozionale_compare_solo_con_un_immagine(): void
+    {
+        $this->get('/')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('bannerPromo', null)
+        );
+
+        SiteSetting::set('banner_promo_immagine', 'home/guida-al-volley.jpg', 'home');
+        SiteSetting::set('banner_promo_url', 'http://www.dallarivolley.com/ita/guida-al-volley.asp', 'home');
+        SiteSetting::set('banner_promo_alt', ['it' => 'Guida al Volley 2027', 'en' => 'Volleyball Guide 2027'], 'home');
+        // Come il Salva del pannello: la home intera e' in cache.
+        CachePublicResponse::flush();
+
+        $this->get('/')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('bannerPromo.immagine', Storage::url('home/guida-al-volley.jpg'))
+            ->where('bannerPromo.url', 'http://www.dallarivolley.com/ita/guida-al-volley.asp')
+            ->where('bannerPromo.alt', 'Guida al Volley 2027')
+        );
+
+        $this->get('/en')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('bannerPromo.alt', 'Volleyball Guide 2027')
+        );
+    }
+
+    #[Test]
+    public function il_banner_senza_testo_inglese_usa_quello_italiano(): void
+    {
+        SiteSetting::set('banner_promo_immagine', 'home/guida-al-volley.jpg', 'home');
+        SiteSetting::set('banner_promo_alt', ['it' => 'Guida al Volley 2027', 'en' => ''], 'home');
+
+        $this->get('/en')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('bannerPromo.alt', 'Guida al Volley 2027')
         );
     }
 }

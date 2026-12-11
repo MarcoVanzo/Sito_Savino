@@ -20,6 +20,7 @@ use App\Models\StaffMember;
 use App\Models\Team;
 use App\Services\PalmaresPresenter;
 use App\Services\SponsorDirectory;
+use App\Support\CmsFile;
 use App\Support\Diretta\DirettaPerIlSito;
 use App\Support\ImmaginiDaPrecaricare;
 use App\Support\LiveStream;
@@ -147,12 +148,43 @@ class PublicController extends Controller
                 ])
                 ->values()
                 ->all(),
+            'bannerPromo' => self::bannerPromozionale(),
             'eventi' => Evento::inArrivo()->with('media')->take(3)->get()
                 ->map(fn (Evento $evento) => $evento->perLaHome())
                 ->all(),
         ])->withViewData([
             'immaginiDaPrecaricare' => ImmaginiDaPrecaricare::primaSlideDellHero($data['heroSlides']),
         ]);
+    }
+
+    /**
+     * Il banner fra la partita e i partner, dalle impostazioni della home.
+     * Senza immagine non c'è: la redazione lo toglie svuotando il campo.
+     *
+     * @return array{immagine: string, url: string|null, alt: string}|null
+     */
+    private static function bannerPromozionale(): ?array
+    {
+        $immagine = CmsFile::url(SiteSetting::get('banner_promo_immagine'));
+
+        if ($immagine === null) {
+            return null;
+        }
+
+        $url = trim((string) SiteSetting::get('banner_promo_url', ''));
+        $alt = trim((string) SiteSetting::get('banner_promo_alt', ''));
+
+        // `get()` da' la lingua in uso anche quando e' vuota: un inglese non
+        // scritto lascerebbe il link senza nome per gli screen reader.
+        if ($alt === '') {
+            $alt = trim((string) (SiteSetting::perLocale('banner_promo_alt')[config('app.fallback_locale')] ?? ''));
+        }
+
+        return [
+            'immagine' => $immagine,
+            'url' => $url !== '' ? $url : null,
+            'alt' => $alt,
+        ];
     }
 
     /**
