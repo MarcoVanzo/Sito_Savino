@@ -6,6 +6,7 @@ import { salvaIlConsenso } from '@/consenso.js';
 import StrisciaSponsor from './StrisciaSponsor.vue';
 import EventiInHome from './EventiInHome.vue';
 import PopupMatchDay from './PopupMatchDay.vue';
+import BannerPromozionale from './BannerPromozionale.vue';
 
 vi.mock('@inertiajs/vue3', () => inertiaFinto());
 
@@ -171,5 +172,36 @@ describe('PopupMatchDay', () => {
         const link = finestra.find('a');
         expect(link.attributes('href')).toBe('https://www.vivaticket.com/partita');
         expect(link.attributes('target')).toBe('_blank');
+    });
+});
+
+describe('BannerPromozionale', () => {
+    afterEach(() => {
+        document.body.innerHTML = '';
+    });
+
+    it('senza banner la sezione non c\'è', () => {
+        expect(monta(BannerPromozionale, { banner: null }).find('section').exists()).toBe(false);
+    });
+
+    it('il link esterno si apre in una nuova scheda, è sponsorizzato e lo dice', async () => {
+        const banner = monta(BannerPromozionale, {
+            banner: { immagine: '/guida.jpg', url: 'https://www.dallarivolley.com/guida', alt: 'Guida al Volley 2027' },
+        });
+
+        const link = banner.find('a');
+        expect(link.attributes('href')).toBe('https://www.dallarivolley.com/guida');
+        expect(link.attributes('target')).toBe('_blank');
+        expect(link.attributes('rel')).toContain('sponsored');
+        expect(link.find('img').attributes('alt')).toBe('Guida al Volley 2027');
+        expect(link.find('.sr-only').text()).toBe('(si apre in una nuova scheda)');
+        expect(await violazioniAxe(banner.element)).toEqual([]);
+    });
+
+    it('senza link resta la sola immagine', () => {
+        const banner = monta(BannerPromozionale, { banner: { immagine: '/guida.jpg', url: null, alt: 'Guida' } });
+
+        expect(banner.find('a').exists()).toBe(false);
+        expect(banner.find('img').attributes('alt')).toBe('Guida');
     });
 });

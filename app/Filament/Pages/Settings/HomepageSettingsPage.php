@@ -11,6 +11,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -100,6 +101,7 @@ class HomepageSettingsPage extends BaseSettingsPage implements HasTable
             'cta_ticketing_title', 'cta_ticketing_text',
             'cta_shop_title', 'cta_shop_text',
             'match_day_popup_titolo', 'match_day_popup_testo', 'match_day_popup_pulsante',
+            'banner_promo_alt',
         ];
     }
 
@@ -171,6 +173,36 @@ class HomepageSettingsPage extends BaseSettingsPage implements HasTable
                             ->label('Link del pulsante')
                             ->helperText('Vuoto: porta alla pagina Biglietteria. Si può incollare il link di Vivaticket della partita.')
                             ->columnSpanFull(),
+                    ])->columns(2),
+                Section::make('Banner promozionale')
+                    ->description('Un\'immagine con link fra «Prossima partita» e i partner (es. la Guida al Volley). Senza immagine la sezione non si vede: per toglierlo basta rimuovere l\'immagine.')
+                    ->schema([
+                        // Nessun `disk()`: vale quello del pannello (Spaces in
+                        // produzione), come per la testata dello shop.
+                        FileUpload::make('banner_promo_immagine')
+                            ->label('Immagine')
+                            ->helperText('Banner orizzontale, almeno 1200 px di larghezza (es. 1200×200).')
+                            ->image()
+                            ->directory('home')
+                            ->maxSize(2048)
+                            ->columnSpanFull(),
+                        TextInput::make('banner_promo_url')
+                            ->label('Link')
+                            ->url()
+                            ->helperText('Indirizzo completo, si apre in una nuova scheda.')
+                            ->columnSpanFull(),
+                        // Il banner e' tutto il contenuto del link: senza testo
+                        // alternativo per gli screen reader e' un link muto.
+                        // L'inglese vuoto ripiega sull'italiano.
+                        TextInput::make('banner_promo_alt.it')
+                            ->label('Testo alternativo (IT)')
+                            ->helperText('Cosa dice il banner, es. «Guida al Volley 2027 di Lorenzo Dallari».')
+                            ->requiredWith('banner_promo_immagine')
+                            ->maxLength(200),
+                        TextInput::make('banner_promo_alt.en')
+                            ->label('Testo alternativo (EN)')
+                            ->helperText('Vuoto: vale quello italiano.')
+                            ->maxLength(200),
                     ])->columns(2),
                 Section::make('Banners')->schema([
                     ...$this->tradotto('cta_ticketing_title', 'Ticketing Titolo'),

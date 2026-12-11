@@ -14,6 +14,7 @@ import LiveStreamModal from '@/Components/LiveStreamModal.vue';
 import ConteggioAllaPartita from '@/Components/Home/ConteggioAllaPartita.vue';
 import StrisciaSponsor from '@/Components/Home/StrisciaSponsor.vue';
 import EventiInHome from '@/Components/Home/EventiInHome.vue';
+import BannerPromozionale from '@/Components/Home/BannerPromozionale.vue';
 import PopupMatchDay from '@/Components/Home/PopupMatchDay.vue';
 import { isExternalLink, externalLinkAttrs } from '@/Support/menuLinks.js';
 import { useLocale } from '@/Composables/useLocale.js';
@@ -51,6 +52,11 @@ const props = defineProps({
     eventi: {
         type: Array,
         default: () => [],
+    },
+    // Banner fra la partita e i partner (es. Guida al Volley), o null.
+    bannerPromo: {
+        type: Object,
+        default: null,
     },
 });
 
@@ -895,6 +901,9 @@ const ogMeta = useOgMeta({
             </div>
         </section>
 
+
+        <!-- BANNER PROMOZIONALE (dal pannello, solo con un'immagine) -->
+        <BannerPromozionale :banner="bannerPromo" />
 
         <!-- SPONSOR: visibilità venduta ai partner, subito sotto la partita -->
         <StrisciaSponsor :sponsor="sponsor" :fermo="movimentoFermo" @alterna="alternaMovimento" />

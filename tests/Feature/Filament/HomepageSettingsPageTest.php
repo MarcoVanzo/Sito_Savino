@@ -7,6 +7,8 @@ use App\Filament\Pages\Settings\HomepageSettingsPage;
 use App\Models\SiteSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -47,6 +49,29 @@ class HomepageSettingsPageTest extends TestCase
         $numeri = SiteSetting::perLocale('stats');
         $this->assertSame('Anni di Storia', $numeri['it'][0]['label']);
         $this->assertSame('Years of History', $numeri['en'][0]['label']);
+    }
+
+    #[Test]
+    public function il_banner_promozionale_si_carica_dal_pannello_con_il_testo_alternativo(): void
+    {
+        Storage::fake('local');
+        Storage::fake(config('filament.default_filesystem_disk'));
+
+        $pagina = Livewire::actingAs($this->superAdmin())
+            ->test(HomepageSettingsPage::class)
+            ->set('data.banner_promo_immagine', [UploadedFile::fake()->image('guida.jpg', 1200, 200)])
+            ->set('data.banner_promo_url', 'http://www.dallarivolley.com/ita/guida-al-volley.asp')
+            ->call('save')
+            ->assertHasErrors(['data.banner_promo_alt.it']);
+
+        $pagina->set('data.banner_promo_alt.it', 'Guida al Volley 2027')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $riga = SiteSetting::query()->where('key', 'banner_promo_immagine')->first();
+        $this->assertSame('home', $riga->group);
+        $this->assertStringStartsWith('home/', $riga->value);
+        $this->assertSame('Guida al Volley 2027', SiteSetting::perLocale('banner_promo_alt')['it']);
     }
 
     #[Test]
