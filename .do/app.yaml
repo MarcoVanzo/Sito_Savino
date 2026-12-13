@@ -846,7 +846,9 @@ workers:
     value: 2
     window: TEN_MINUTES
   instance_count: 1
-  instance_size_slug: apps-s-1vcpu-0.5gb
+  # 1 GB: con 512 MB schedule:work (~220 MB) piu' schedule:run e il comando,
+  # che caricano Laravel ciascuno, arrivava al 98-100% e veniva ucciso (12/2026).
+  instance_size_slug: apps-s-1vcpu-1gb-fixed
   name: scheduler
   # Un battito subito all'avvio, poi il ciclo del pianificatore: senza il
   # primo `scheduler:beat` l'health check del web resterebbe in rosso per un
