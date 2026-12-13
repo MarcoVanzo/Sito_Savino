@@ -50,8 +50,8 @@ privata. Dal 1 ottobre 2026 il dominio `savinodelbenevolley.it` punta qui.
 
 | Voce | Importo |
 |------|---------|
-| Infrastruttura DigitalOcean (listino, IVA esclusa) | $71,43 al mese |
-| Equivalente indicativo | ~65 € al mese, ~780 € l'anno |
+| Infrastruttura DigitalOcean (listino, IVA esclusa) | $76,43 al mese |
+| Equivalente indicativo | ~70 € al mese, ~840 € l'anno |
 | Esclusi | Commissioni Stripe e PayPal, Resend, Sentry, ActiveCampaign, eventuale traffico oltre le soglie incluse (§8) |
 
 ### Continuità e backup
@@ -286,9 +286,9 @@ Admin carica foto → Web accoda job nel DB → Worker lo preleva → Chiama Com
 
 | Spec | Valore |
 |------|--------|
-| Slug | `apps-s-1vcpu-0.5gb` |
+| Slug | `apps-s-1vcpu-1gb-fixed` |
 | CPU | 1 shared vCPU |
-| RAM | 512 MB |
+| RAM | 1 GB (512 MB fino a dicembre 2026: esauriva la memoria e si riavviava) |
 | Region | `fra` (Frankfurt) |
 | Run command | `php artisan scheduler:beat && php artisan schedule:work --no-interaction` |
 
@@ -781,12 +781,12 @@ Le eccezioni arrivano comunque a Sentry (attivo dal 25/09/2026).
 | 2 | 🗄️ Database MySQL | `db-s-1vcpu-1gb`, fra1 | **$15.23** |
 | 3 | 🌐 App Web | `apps-s-1vcpu-1gb-fixed`, fra | **$10.00** |
 | 4 | ⚙️ Worker | `apps-s-1vcpu-0.5gb`, fra | **$5.00** |
-| 5 | ⏱️ Scheduler | `apps-s-1vcpu-0.5gb`, fra | **$5.00** |
+| 5 | ⏱️ Scheduler | `apps-s-1vcpu-1gb-fixed`, fra | **$10.00** |
 | 6 | 📦 Spaces | abbonamento: 250 GB + 1 TB di traffico, **per tutti i bucket** dell'account | **$5.00** |
 | 7 | 💾 Backup droplet CompreFace | giornalieri (7 giorni), 30% del droplet | **$7.20** |
-| | | **TOTALE** | **$71.43/mese** |
-| | | | **~€65/mese** |
-| | | | **~€780/anno** |
+| | | **TOTALE** | **$76.43/mese** |
+| | | | **~€70/mese** |
+| | | | **~€840/anno** |
 
 Cifre di listino DigitalOcean in dollari, IVA esclusa; il cambio in euro è
 indicativo. Il totale va confrontato con la fattura mensile dell'account.
