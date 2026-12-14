@@ -175,7 +175,7 @@ const ogMeta = useOgMeta({
                                         <span class="text-lg font-black text-savino-blue">{{ row.pts }}</span>
                                     </td>
                                     <td class="px-3 py-3 text-sm text-center text-gray-600">{{ count(row.played) }}</td>
-                                    <td class="px-3 py-3 text-sm text-center text-green-600 font-semibold">{{ count(row.won) }}</td>
+                                    <td class="px-3 py-3 text-sm text-center text-green-700 font-semibold">{{ count(row.won) }}</td>
                                     <td class="px-3 py-3 text-sm text-center text-[#B8066A] font-semibold">{{ count(row.lost) }}</td>
                                     <td class="px-3 py-3 text-sm text-center text-gray-600">{{ count(row.setWon) }}</td>
                                     <td class="px-3 py-3 text-sm text-center text-gray-600">{{ count(row.setLost) }}</td>
