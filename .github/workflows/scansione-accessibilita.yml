@@ -44,7 +44,10 @@ concurrency:
 
 jobs:
   scansione:
-    runs-on: ubuntu-latest
+    # Fissato a 24.04: da dicembre 2026 ubuntu-latest è la 26.04 e Playwright
+    # non ha Chromium per quella versione («does not support chromium on
+    # ubuntu26.04-x64»). Tornare a ubuntu-latest quando lo supporta.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -86,7 +89,10 @@ jobs:
           retention-days: 30
 
   flussi:
-    runs-on: ubuntu-latest
+    # Fissato a 24.04: da dicembre 2026 ubuntu-latest è la 26.04 e Playwright
+    # non ha Chromium per quella versione («does not support chromium on
+    # ubuntu26.04-x64»). Tornare a ubuntu-latest quando lo supporta.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
 
     services:
