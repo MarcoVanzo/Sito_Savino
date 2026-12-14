@@ -43,6 +43,7 @@ class ContentData
         'documents',
         'form_topics',
         'impact_stats',
+        'locations',
         'magazines',
         'partners',
         'phases',

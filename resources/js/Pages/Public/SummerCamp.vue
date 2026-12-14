@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import { useSanitize } from '@/Composables/useSanitize'
 import { useOgMeta } from '@/Composables/useOgMeta'
 import { useSafeUrl } from '@/Composables/useSafeUrl'
+import GalleriaAScorrimento from '@/Components/GalleriaAScorrimento.vue'
 
 const $t = useTranslations();
 const { safeUrl } = useSafeUrl();
@@ -32,6 +33,22 @@ const cd = computed(() => props.page?.content_data ?? {})
 const activities = computed(() => Array.isArray(cd.value.activities) ? cd.value.activities : [])
 const dates = computed(() => Array.isArray(cd.value.dates) ? cd.value.dates : [])
 const highlights = computed(() => Array.isArray(cd.value.highlights) ? cd.value.highlights : [])
+// Le location (foto e turni) prendono il posto del vecchio elenco dei turni.
+const locations = computed(() => Array.isArray(cd.value.locations) ? cd.value.locations : [])
+
+const iscrivitiUrl = computed(() => safeUrl(cd.value.cta_url) || (contact.value.email ? 'mailto:' + contact.value.email : '#'))
+const contattaciUrl = computed(() => safeUrl(cd.value.contact_cta_url))
+
+// Il valore salvato è il testo scelto nel pannello (italiano o inglese).
+function classeDelloStato(status) {
+    if (['Ultimi Posti', 'Sold Out', $t('summer_camp.status_limited')].includes(status)) {
+        return 'bg-savino-red/10 text-[#B8066A]'
+    }
+    if (['In Arrivo', $t('summer_camp.status_coming_soon')].includes(status)) {
+        return 'bg-gray-200 text-gray-700'
+    }
+    return 'bg-savino-fucsia/10 text-[#B8066A]'
+}
 
 const ogMeta = useOgMeta({
     title: props.page?.title ?? $t('summer_camp.og_title'),
@@ -113,11 +130,11 @@ const ogMeta = useOgMeta({
                 </h2>
                 <div class="w-12 h-1 bg-savino-fucsia mx-auto mt-4"></div>
             </div>
-            <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
+            <div class="flex flex-wrap justify-center gap-8">
                 <div
                     v-for="(activity, index) in activities"
                     :key="index"
-                    class="bg-white rounded-xl p-6 shadow-sm hover:shadow-lg transition-all duration-300 hover:-translate-y-1 border border-gray-100"
+                    class="w-full sm:w-[calc(50%-1rem)] lg:w-[calc(33.333%-1.334rem)] text-center bg-white rounded-xl p-6 shadow-sm hover:shadow-lg transition-all duration-300 hover:-translate-y-1 border border-gray-100"
                 >
                     <span class="text-4xl block mb-4">{{ activity.icon }}</span>
                     <h3 class="text-lg font-bold text-gray-900 mb-2">
@@ -131,9 +148,9 @@ const ogMeta = useOgMeta({
         </div>
     </section>
 
-    <!-- Dates -->
-    <section v-if="dates.length" class="py-20 bg-white">
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+    <!-- Date e Locations -->
+    <section v-if="locations.length || dates.length" class="py-20 bg-white">
+        <div class="mx-auto px-4 sm:px-6 lg:px-8" :class="locations.length ? 'max-w-6xl' : 'max-w-4xl'">
             <div class="text-center mb-16">
                 <span v-if="cd.dates_section_label" class="text-savino-fucsia text-sm font-bold uppercase tracking-[0.2em]">{{ cd.dates_section_label }}</span>
                 <h2 v-if="cd.dates_title" class="text-3xl md:text-4xl font-black text-gray-900 uppercase tracking-tight mt-2">
@@ -141,7 +158,46 @@ const ogMeta = useOgMeta({
                 </h2>
                 <div class="w-12 h-1 bg-savino-fucsia mx-auto mt-4"></div>
             </div>
-            <div class="space-y-4">
+
+            <!-- Tre per riga, l'ultima riga centrata (5 location = 3 + 2). -->
+            <div v-if="locations.length" class="flex flex-wrap justify-center gap-8">
+                <article
+                    v-for="(location, index) in locations"
+                    :key="index"
+                    class="w-full sm:w-[calc(50%-1rem)] lg:w-[calc(33.333%-1.334rem)] bg-gray-50 rounded-xl overflow-hidden border border-gray-100"
+                >
+                    <div class="aspect-[4/3] bg-gradient-to-br from-savino-blue/10 to-savino-fucsia/10">
+                        <img
+                            v-if="location.image"
+                            :src="location.image"
+                            :alt="location.name || ''"
+                            loading="lazy"
+                            class="w-full h-full object-cover"
+                        />
+                    </div>
+                    <div class="p-6">
+                        <h3 class="text-lg font-bold text-gray-900">{{ location.name }}</h3>
+                        <ul v-if="Array.isArray(location.turni) && location.turni.length" class="mt-4 space-y-2" :aria-label="$t('summer_camp.location_dates')">
+                            <li
+                                v-for="(turno, i) in location.turni"
+                                :key="i"
+                                class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-2 first:border-t-0 first:pt-0"
+                            >
+                                <span class="text-gray-700 text-sm font-semibold">{{ turno.dates }}</span>
+                                <span
+                                    v-if="turno.status"
+                                    class="text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full"
+                                    :class="classeDelloStato(turno.status)"
+                                >
+                                    {{ turno.status }}
+                                </span>
+                            </li>
+                        </ul>
+                    </div>
+                </article>
+            </div>
+
+            <div v-else class="space-y-4">
                 <div
                     v-for="(dateInfo, index) in dates"
                     :key="index"
@@ -158,31 +214,42 @@ const ogMeta = useOgMeta({
                     </div>
                     <span
                         class="text-xs font-bold uppercase tracking-wider px-4 py-1.5 rounded-full"
-                        :class="dateInfo.status === $t('summer_camp.status_limited')
-                            ? 'bg-savino-red/10 text-[#B8066A]'
-                            : dateInfo.status === $t('summer_camp.status_coming_soon')
-                                ? 'bg-gray-200 text-gray-700'
-                                : 'bg-savino-fucsia/10 text-[#B8066A]'"
-                       
+                        :class="classeDelloStato(dateInfo.status)"
                     >
                         {{ dateInfo.status }}
                     </span>
                 </div>
             </div>
-            <div class="text-center mt-12">
-                <a
-                    v-if="cd.cta_text"
-                    :href="safeUrl(cd.cta_url) || (contact.email ? 'mailto:' + contact.email : '#')"
-                    class="inline-flex items-center gap-2 bg-savino-fucsia text-white font-bold uppercase tracking-wider text-sm px-8 py-4 rounded-lg hover:bg-savino-fucsia/90 transition-colors"
-                >
-                    {{ cd.cta_text }}
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
-                    </svg>
-                </a>
-            </div>
         </div>
     </section>
+
+    <!-- Iscriviti / Contattaci -->
+    <section v-if="cd.cta_text || (cd.contact_cta_text && contattaciUrl)" class="pb-16 bg-white">
+        <div class="flex flex-wrap items-center justify-center gap-4 px-4">
+            <a
+                v-if="cd.cta_text"
+                :href="iscrivitiUrl"
+                class="inline-flex items-center gap-2 bg-savino-fucsia text-white font-bold uppercase tracking-wider text-sm px-8 py-4 rounded-lg hover:bg-savino-fucsia/90 transition-colors"
+            >
+                {{ cd.cta_text }}
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                </svg>
+            </a>
+            <a
+                v-if="cd.contact_cta_text && contattaciUrl"
+                :href="contattaciUrl"
+                class="inline-flex items-center gap-2 border-2 border-savino-blue text-savino-blue font-bold uppercase tracking-wider text-sm px-8 py-[14px] rounded-lg hover:bg-savino-blue hover:text-white transition-colors"
+            >
+                {{ cd.contact_cta_text }}
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+            </a>
+        </div>
+    </section>
+
+    <GalleriaAScorrimento :images="page?.gallery_images ?? []" />
 
     <!-- Dynamic Content -->
     <section v-if="page?.content" class="py-20 bg-gray-50">

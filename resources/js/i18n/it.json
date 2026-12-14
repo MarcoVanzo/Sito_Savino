@@ -864,7 +864,11 @@
         "dates_label": "Calendario",
         "dates_title": "Date e Turni",
         "cta_enroll": "Iscriviti Ora",
-        "og_title": "Summer Camp & Experience"
+        "og_title": "Summer Camp & Experience",
+        "gallery_scroll": "Foto del Summer Camp, scorrono in orizzontale",
+        "gallery_prev": "Foto precedenti",
+        "gallery_next": "Foto successive",
+        "location_dates": "Turni"
     },
     "youth": {
         "og_title": "Settore Giovanile",
