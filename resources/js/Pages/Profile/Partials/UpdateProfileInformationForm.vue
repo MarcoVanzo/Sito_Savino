@@ -118,7 +118,7 @@ const salva = () => {
 
                 <div
                     v-show="status === 'verification-link-sent'"
-                    class="mt-2 text-sm font-medium text-green-600 dark:text-green-400"
+                    class="mt-2 text-sm font-medium text-green-700 dark:text-green-400"
                 >
                     Un nuovo link di verifica è stato inviato al tuo indirizzo email.
                 </div>

@@ -32,7 +32,7 @@ const verificationLinkSent = computed(
         </div>
 
         <div
-            class="mb-4 text-sm font-medium text-green-600 dark:text-green-400"
+            class="mb-4 text-sm font-medium text-green-700 dark:text-green-400"
             v-if="verificationLinkSent"
         >
             Un nuovo link di verifica è stato inviato all'indirizzo email

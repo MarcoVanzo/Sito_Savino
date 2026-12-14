@@ -488,7 +488,7 @@ const ogMeta = useOgMeta({
                                     </div>
                                 </td>
                                 <td class="px-4 py-3 text-sm text-center text-gray-600">{{ row.played }}</td>
-                                <td class="px-4 py-3 text-sm text-center text-green-600 font-semibold">{{ row.won }}</td>
+                                <td class="px-4 py-3 text-sm text-center text-green-700 font-semibold">{{ row.won }}</td>
                                 <td class="px-4 py-3 text-sm text-center text-[#B8066A] font-semibold">{{ row.lost }}</td>
                                 <td class="px-4 py-3 text-sm text-center text-gray-600">{{ row.setWon }}</td>
                                 <td class="px-4 py-3 text-sm text-center text-gray-600">{{ row.setLost }}</td>
