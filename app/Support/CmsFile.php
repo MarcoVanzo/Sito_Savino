@@ -31,6 +31,7 @@ class CmsFile
         'partners' => ['logo'],
         'team_photos' => ['photo'],
         'affiliates' => ['logo'],
+        'locations' => ['image'],
     ];
 
     public static function url(mixed $path): ?string

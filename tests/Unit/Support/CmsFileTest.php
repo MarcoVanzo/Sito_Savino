@@ -54,6 +54,9 @@ class CmsFileTest extends TestCase
             'documents' => [
                 ['title' => 'Modello', 'file' => '#'],
             ],
+            'locations' => [
+                ['name' => 'Lignano Sabbiadoro', 'image' => 'summer-camp/lignano.jpg', 'turni' => [['dates' => '1 - 7 Agosto']]],
+            ],
             'hero_label' => 'Area Stampa',
         ]);
 
@@ -63,6 +66,8 @@ class CmsFileTest extends TestCase
         $this->assertSame(Storage::url('magazine/n1.pdf'), $risolto['magazines'][0]['file_url']);
         $this->assertNull($risolto['magazines'][0]['cover_image_url']);
         $this->assertNull($risolto['documents'][0]['file']);
+        $this->assertSame(Storage::url('summer-camp/lignano.jpg'), $risolto['locations'][0]['image']);
+        $this->assertSame([['dates' => '1 - 7 Agosto']], $risolto['locations'][0]['turni']);
         $this->assertSame('Area Stampa', $risolto['hero_label']);
     }
 }

@@ -25,6 +25,18 @@ use Filament\Schemas\Components\Utilities\Get;
 class PageTemplateForms
 {
     /**
+     * Stati di un turno del Summer Camp: il valore salvato è il testo mostrato.
+     *
+     * @var array<string, string>
+     */
+    private const STATI_DEI_TURNI = [
+        'Iscrizioni Aperte' => 'Iscrizioni Aperte',
+        'Ultimi Posti' => 'Ultimi Posti',
+        'Sold Out' => 'Sold Out',
+        'In Arrivo' => 'In Arrivo',
+    ];
+
+    /**
      * Coda multimediale di una pagina: un video e una galleria, dopo il testo.
      *
      * Le pagine dei progetti sociali raccontavano solo a parole quello che di
@@ -875,18 +887,57 @@ class PageTemplateForms
                                 ->collapsible(),
                         ]),
 
-                    Tab::make('Date e Turni')
+                    Tab::make('Date e Locations')
                         ->icon('heroicon-o-calendar')
                         ->schema([
                             TextInput::make('content_data.dates_section_label')
                                 ->label('Etichetta Sezione Date')
-                                ->placeholder('es. TURNI & DATE'),
+                                ->placeholder('es. CALENDARIO'),
                             TextInput::make('content_data.dates_title')
                                 ->label('Titolo Sezione Date')
-                                ->placeholder('es. Scegli la Tua Settimana'),
+                                ->placeholder('es. Date e Locations'),
+                            // Una scheda per location, con la sua foto e i suoi
+                            // turni: in pagina tre per riga, l'ultima riga centrata.
+                            Repeater::make('content_data.locations')
+                                ->defaultItems(0)
+                                ->label('Locations')
+                                ->schema([
+                                    TextInput::make('name')
+                                        ->label('Nome della location')
+                                        ->placeholder('es. Lignano Sabbiadoro (UD)')
+                                        ->required(),
+                                    FileUpload::make('image')
+                                        ->label('Fotografia')
+                                        ->image()
+                                        ->directory('summer-camp')
+                                        ->maxSize(8192)
+                                        ->helperText('Orizzontale: in pagina si vede in formato 4:3.'),
+                                    Repeater::make('turni')
+                                        ->label('Turni')
+                                        ->defaultItems(0)
+                                        ->schema([
+                                            TextInput::make('dates')
+                                                ->label('Date (es. 1 - 7 Agosto)')
+                                                ->required(),
+                                            Select::make('status')
+                                                ->label('Stato (facoltativo)')
+                                                ->options(self::STATI_DEI_TURNI),
+                                        ])
+                                        ->columns(2)
+                                        ->columnSpanFull()
+                                        ->createItemButtonLabel('Aggiungi turno'),
+                                ])
+                                ->columns(2)
+                                ->columnSpanFull()
+                                ->reorderable()
+                                ->itemLabel(fn (array $state): ?string => $state['name'] ?? null)
+                                ->createItemButtonLabel('Aggiungi location')
+                                ->collapsible(),
                             Repeater::make('content_data.dates')
                                 ->defaultItems(0)
-                                ->label('Elenco Turni')
+                                ->label('Turni senza location (vecchio elenco)')
+                                ->helperText('Compare solo finché non c\'è nessuna location.')
+                                ->collapsed()
                                 ->schema([
                                     TextInput::make('period')
                                         ->label('Periodo (es. Settimana 1)')
@@ -896,12 +947,7 @@ class PageTemplateForms
                                         ->required(),
                                     Select::make('status')
                                         ->label('Stato Turno')
-                                        ->options([
-                                            'Iscrizioni Aperte' => 'Iscrizioni Aperte',
-                                            'Ultimi Posti' => 'Ultimi Posti',
-                                            'Sold Out' => 'Sold Out',
-                                            'In Arrivo' => 'In Arrivo',
-                                        ])
+                                        ->options(self::STATI_DEI_TURNI)
                                         ->required(),
                                 ])
                                 ->columns(3)
@@ -925,6 +971,31 @@ class PageTemplateForms
                                         ->label('URL Pulsante CTA (Se vuoto, usa email di contatto)')
                                         ->placeholder('es. https://...'),
                                 ])->columns(1),
+                            Fieldset::make('Pulsante Contattaci (accanto a Iscriviti)')
+                                ->schema([
+                                    TextInput::make('content_data.contact_cta_text')
+                                        ->label('Testo del pulsante')
+                                        ->placeholder('es. Contattaci'),
+                                    TextInput::make('content_data.contact_cta_url')
+                                        ->label('Email o indirizzo')
+                                        ->helperText('Un\'email (diventa un link per scrivere) o un indirizzo web. Senza, il pulsante non compare.')
+                                        ->placeholder('es. summercamp@savinodelbenevolley.it'),
+                                ])->columns(1),
+                        ]),
+
+                    Tab::make('Galleria')
+                        ->icon('heroicon-o-photo')
+                        ->schema([
+                            SpatieMediaLibraryFileUpload::make('gallery')
+                                ->label('Galleria fotografica')
+                                ->helperText('Le foto scorrono in orizzontale in fondo alla pagina, dopo «Iscriviti». Si riordinano trascinandole.')
+                                ->collection('gallery')
+                                ->multiple()
+                                ->reorderable()
+                                ->appendFiles()
+                                ->image()
+                                ->maxSize(8192)
+                                ->columnSpanFull(),
                         ]),
                 ])
                 ->columnSpanFull(),
