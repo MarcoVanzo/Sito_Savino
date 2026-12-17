@@ -1,9 +1,11 @@
+import { indirizzoDiPosta, numeroDiTelefono } from './recapiti.js'
+
 /**
  * I progetti sociali come li mostra la pagina: la scheda chiude con un solo
  * pulsante, che e' "Contattaci" quando il progetto ha un referente a cui
  * scrivere e "Scopri" quando invece si racconta in una pagina.
  *
- * L'indirizzo di posta vince sul link: per Volley4Kids e Volley4All la
+ * Un recapito (email o telefono) vince sul link: per Volley4Kids e Volley4All la
  * redazione non ha una pagina da aprire, ha una persona da far contattare.
  *
  * @param {unknown} raw content_data.projects
@@ -25,32 +27,16 @@ export function progettiSociali(raw, { safeUrl }) {
  */
 function azioneDelProgetto(progetto, safeUrl) {
     const email = indirizzoDiPosta(progetto.contact_email)
+    const telefono = numeroDiTelefono(progetto.contact_phone)
 
-    if (email !== null) {
-        return { tipo: 'email', href: `mailto:${email}` }
+    // Con un recapito il pulsante apre il riquadro con email e telefono
+    // scritti per esteso (PulsanteContattaci): un mailto nudo, senza
+    // programma di posta, al clic non faceva niente.
+    if (email !== null || telefono !== null) {
+        return { tipo: 'contatti', email, telefono: telefono?.testo ?? null }
     }
 
     const link = safeUrl(progetto.link) || null
 
     return link !== null ? { tipo: 'link', href: link } : null
-}
-
-/**
- * L'indirizzo scritto in redazione, se e' davvero un indirizzo: nel campo
- * "link" era finita una frase intera ("Per maggiori informazioni: ...") e un
- * mailto costruito su quella non apre niente.
- *
- * @param {unknown} valore
- */
-function indirizzoDiPosta(valore) {
-    if (typeof valore !== 'string') {
-        return null
-    }
-
-    const pulito = valore.trim()
-
-    // Ogni pezzo esclude il punto: cosi' non c'e' modo di spezzare lo stesso
-    // indirizzo in due maniere diverse, che e' quello che fa impazzire il
-    // motore delle espressioni regolari su un testo lungo senza chiocciola.
-    return /^[^\s@,;:<>]+@[^\s@,;:<>.]+(?:\.[^\s@,;:<>.]+)+$/.test(pulito) ? pulito : null
 }

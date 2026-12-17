@@ -1,5 +1,7 @@
 {
     "common": {
+        "email": "Email",
+        "phone": "Phone",
         "breadcrumb": "Breadcrumb",
         "read_more": "Read more",
         "read_more_alt": "Read more",
@@ -868,7 +870,10 @@
         "gallery_scroll": "Summer Camp photos, scrolling horizontally",
         "gallery_prev": "Previous photos",
         "gallery_next": "Next photos",
-        "location_dates": "Sessions"
+        "location_dates": "Sessions",
+        "price_day_camp": "Day Camp",
+        "price_full_camp": "Full Camp",
+        "prices": "Prices"
     },
     "youth": {
         "og_title": "Youth Academy",

@@ -7,6 +7,8 @@ import { useSanitize } from '@/Composables/useSanitize'
 import { useOgMeta } from '@/Composables/useOgMeta'
 import { useSafeUrl } from '@/Composables/useSafeUrl'
 import GalleriaAScorrimento from '@/Components/GalleriaAScorrimento.vue'
+import PulsanteContattaci from '@/Components/PulsanteContattaci.vue'
+import { indirizzoDiPosta, numeroDiTelefono } from '@/Support/recapiti.js'
 
 const $t = useTranslations();
 const { safeUrl } = useSafeUrl();
@@ -37,7 +39,24 @@ const highlights = computed(() => Array.isArray(cd.value.highlights) ? cd.value.
 const locations = computed(() => Array.isArray(cd.value.locations) ? cd.value.locations : [])
 
 const iscrivitiUrl = computed(() => safeUrl(cd.value.cta_url) || (contact.value.email ? 'mailto:' + contact.value.email : '#'))
-const contattaciUrl = computed(() => safeUrl(cd.value.contact_cta_url))
+// "Contattaci": con email o telefono apre il riquadro dei recapiti (un mailto
+// nudo, senza programma di posta, al clic non faceva niente); con un
+// indirizzo web resta un link.
+const contattaciEmail = computed(() => indirizzoDiPosta(cd.value.contact_cta_url))
+const contattaciTelefono = computed(() => numeroDiTelefono(cd.value.contact_cta_phone)?.testo ?? null)
+const contattaciLink = computed(() => contattaciEmail.value === null ? (safeUrl(cd.value.contact_cta_url) || null) : null)
+const mostraContattaci = computed(() => !!cd.value.contact_cta_text
+    && (contattaciEmail.value !== null || contattaciTelefono.value !== null || contattaciLink.value !== null))
+
+// Prezzi delle formule: Day Camp e Full Camp, testo libero dal pannello.
+function prezziDellaFormula(formula) {
+    return [
+        { etichetta: $t('summer_camp.price_day_camp'), prezzo: formula?.day_camp_price },
+        { etichetta: $t('summer_camp.price_full_camp'), prezzo: formula?.full_camp_price },
+    ].filter(voce => typeof voce.prezzo === 'string' && voce.prezzo.trim() !== '')
+}
+
+const classePulsante = 'inline-flex items-center justify-center gap-3 font-bold uppercase tracking-wider text-base px-10 py-5 rounded-lg border-2 transition-colors'
 
 // Il valore salvato è il testo scelto nel pannello (italiano o inglese).
 function classeDelloStato(status) {
@@ -134,7 +153,7 @@ const ogMeta = useOgMeta({
                 <div
                     v-for="(activity, index) in activities"
                     :key="index"
-                    class="w-full sm:w-[calc(50%-1rem)] lg:w-[calc(33.333%-1.334rem)] text-center bg-white rounded-xl p-6 shadow-sm hover:shadow-lg transition-all duration-300 hover:-translate-y-1 border border-gray-100"
+                    class="w-full sm:w-[calc(50%-1rem)] lg:w-[calc(33.333%-1.334rem)] flex flex-col text-center bg-white rounded-xl p-6 shadow-sm hover:shadow-lg transition-all duration-300 hover:-translate-y-1 border border-gray-100"
                 >
                     <span class="text-4xl block mb-4">{{ activity.icon }}</span>
                     <h3 class="text-lg font-bold text-gray-900 mb-2">
@@ -143,6 +162,20 @@ const ogMeta = useOgMeta({
                     <p class="text-gray-600 text-sm leading-relaxed">
                         {{ activity.description }}
                     </p>
+                    <dl
+                        v-if="prezziDellaFormula(activity).length"
+                        class="mt-auto pt-6 grid gap-3"
+                        :class="prezziDellaFormula(activity).length > 1 ? 'grid-cols-2' : 'grid-cols-1'"
+                    >
+                        <div
+                            v-for="voce in prezziDellaFormula(activity)"
+                            :key="voce.etichetta"
+                            class="rounded-lg bg-savino-blue/5 border border-savino-blue/10 px-3 py-3"
+                        >
+                            <dt class="text-xs font-bold uppercase tracking-wider text-savino-blue">{{ voce.etichetta }}</dt>
+                            <dd class="mt-1 text-2xl font-black text-gray-900">{{ voce.prezzo }}</dd>
+                        </div>
+                    </dl>
                 </div>
             </div>
         </div>
@@ -224,28 +257,32 @@ const ogMeta = useOgMeta({
     </section>
 
     <!-- Iscriviti / Contattaci -->
-    <section v-if="cd.cta_text || (cd.contact_cta_text && contattaciUrl)" class="pb-16 bg-white">
-        <div class="flex flex-wrap items-center justify-center gap-4 px-4">
+    <section v-if="cd.cta_text || mostraContattaci" class="pb-16 bg-white">
+        <div class="flex flex-wrap items-start justify-center gap-4 px-4">
             <a
                 v-if="cd.cta_text"
                 :href="iscrivitiUrl"
-                class="inline-flex items-center gap-2 bg-savino-fucsia text-white font-bold uppercase tracking-wider text-sm px-8 py-4 rounded-lg hover:bg-savino-fucsia/90 transition-colors"
+                :class="[classePulsante, 'bg-savino-fucsia border-savino-fucsia text-white hover:bg-savino-fucsia/90']"
             >
                 {{ cd.cta_text }}
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
                 </svg>
             </a>
             <a
-                v-if="cd.contact_cta_text && contattaciUrl"
-                :href="contattaciUrl"
-                class="inline-flex items-center gap-2 border-2 border-savino-blue text-savino-blue font-bold uppercase tracking-wider text-sm px-8 py-[14px] rounded-lg hover:bg-savino-blue hover:text-white transition-colors"
+                v-if="mostraContattaci && contattaciLink"
+                :href="contattaciLink"
+                :class="[classePulsante, 'border-savino-blue text-savino-blue hover:bg-savino-blue hover:text-white']"
             >
                 {{ cd.contact_cta_text }}
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                </svg>
             </a>
+            <PulsanteContattaci
+                v-else-if="mostraContattaci"
+                :etichetta="cd.contact_cta_text"
+                :email="contattaciEmail"
+                :telefono="contattaciTelefono"
+                :classe-pulsante="classePulsante + ' border-savino-blue text-savino-blue hover:bg-savino-blue hover:text-white'"
+            />
         </div>
     </section>
 

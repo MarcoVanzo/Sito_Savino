@@ -1,5 +1,7 @@
 {
     "common": {
+        "email": "Email",
+        "phone": "Telefono",
         "breadcrumb": "Percorso",
         "read_more": "Leggi tutto",
         "read_more_alt": "Leggi di più",
@@ -868,7 +870,10 @@
         "gallery_scroll": "Foto del Summer Camp, scorrono in orizzontale",
         "gallery_prev": "Foto precedenti",
         "gallery_next": "Foto successive",
-        "location_dates": "Turni"
+        "location_dates": "Turni",
+        "price_day_camp": "Day Camp",
+        "price_full_camp": "Full Camp",
+        "prices": "Prezzi"
     },
     "youth": {
         "og_title": "Settore Giovanile",
