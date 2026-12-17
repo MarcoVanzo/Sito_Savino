@@ -168,11 +168,12 @@ class ContentData
     /**
      * Le chiavi il cui valore è lo stesso in ogni lingua, riconosciute dal
      * suffisso con cui i form le chiamano (`tickets_url`, `gift_card_image`,
-     * `maps_link`, `report_email`, `maps_iframe_src`, `stat1_value`…).
+     * `maps_link`, `report_email`, `contact_cta_phone`, `maps_iframe_src`,
+     * `stat1_value`…).
      */
     private static function nonHaLingua(string $chiave): bool
     {
-        foreach (['_url', '_image', '_link', '_email', '_src', '_value', '_file'] as $suffisso) {
+        foreach (['_url', '_image', '_link', '_email', '_phone', '_src', '_value', '_file'] as $suffisso) {
             if (str_ends_with($chiave, $suffisso)) {
                 return true;
             }

@@ -17,7 +17,7 @@ describe('progettiSociali', () => {
             deps,
         )
 
-        expect(progetto.cta).toEqual({ tipo: 'email', href: 'mailto:federico.latanza@savinodelbenevolley.it' })
+        expect(progetto.cta).toEqual({ tipo: 'contatti', email: 'federico.latanza@savinodelbenevolley.it', telefono: null })
     })
 
     it('l\'email vince sul link alla pagina', () => {
@@ -26,7 +26,7 @@ describe('progettiSociali', () => {
             deps,
         )
 
-        expect(progetto.cta.tipo).toBe('email')
+        expect(progetto.cta.tipo).toBe('contatti')
     })
 
     it('una frase al posto dell\'indirizzo non diventa un mailto', () => {
@@ -44,5 +44,18 @@ describe('progettiSociali', () => {
 
         const [senzaNiente] = progettiSociali([{ title: 'Progetto Scuola', link: 'javascript:alert(1)' }], deps)
         expect(senzaNiente.cta).toBeNull()
+    })
+
+    it('il telefono si aggiunge all\'email, e basta da solo per "Contattaci"', () => {
+        const [entrambi, soloTelefono] = progettiSociali(
+            [
+                { title: 'Volley 4 School', contact_email: 'federico.latanza@savinodelbenevolley.it', contact_phone: '331 666 6683' },
+                { title: 'Scuola di tifo', contact_phone: '331 666 6683', link: '/sociale/progetto-scuola' },
+            ],
+            deps,
+        )
+
+        expect(entrambi.cta).toEqual({ tipo: 'contatti', email: 'federico.latanza@savinodelbenevolley.it', telefono: '331 666 6683' })
+        expect(soloTelefono.cta).toEqual({ tipo: 'contatti', email: null, telefono: '331 666 6683' })
     })
 })

@@ -880,6 +880,14 @@ class PageTemplateForms
                                         ->label('Descrizione Attività')
                                         ->required()
                                         ->rows(2),
+                                    // Prezzi delle formule ("Le nostre formule"):
+                                    // testo libero, vuoto = non compare.
+                                    TextInput::make('day_camp_price')
+                                        ->label('Prezzo Day Camp')
+                                        ->placeholder('es. € 220'),
+                                    TextInput::make('full_camp_price')
+                                        ->label('Prezzo Full Camp')
+                                        ->placeholder('es. € 450'),
                                 ])
                                 ->columns(2)
                                 ->columnSpanFull()
@@ -978,8 +986,12 @@ class PageTemplateForms
                                         ->placeholder('es. Contattaci'),
                                     TextInput::make('content_data.contact_cta_url')
                                         ->label('Email o indirizzo')
-                                        ->helperText('Un\'email (diventa un link per scrivere) o un indirizzo web. Senza, il pulsante non compare.')
+                                        ->helperText('Con un\'email il pulsante apre un riquadro con email e telefono scritti per esteso; con un indirizzo web porta lì. Senza email, telefono o indirizzo il pulsante non compare.')
                                         ->placeholder('es. summercamp@savinodelbenevolley.it'),
+                                    TextInput::make('content_data.contact_cta_phone')
+                                        ->label('Telefono')
+                                        ->tel()
+                                        ->placeholder('es. 331 666 6683'),
                                 ])->columns(1),
                         ]),
 
@@ -1094,12 +1106,17 @@ class PageTemplateForms
                                         ->label('Email di contatto (pulsante "Contattaci")')
                                         ->email()
                                         ->placeholder('es. federico.latanza@savinodelbenevolley.it')
-                                        ->helperText('Compilata, la scheda mostra "Contattaci" e apre la posta al posto di "Scopri".')
+                                        ->helperText('Con email o telefono la scheda mostra "Contattaci" (apre un riquadro con i recapiti) al posto di "Scopri".')
+                                        ->columnSpanFull(),
+                                    TextInput::make('contact_phone')
+                                        ->label('Telefono di contatto (pulsante "Contattaci")')
+                                        ->tel()
+                                        ->placeholder('es. 331 666 6683')
                                         ->columnSpanFull(),
                                     TextInput::make('link')
                                         ->label('Link "Scopri" (opzionale)')
                                         ->placeholder('es. /sociale/volley-4-all oppure https://...')
-                                        ->helperText('Usato solo se non c\'e\' un indirizzo di posta.')
+                                        ->helperText('Usato solo se non ci sono email né telefono.')
                                         ->columnSpanFull(),
                                 ])
                                 ->columns(2)
