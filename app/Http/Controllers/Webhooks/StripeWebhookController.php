@@ -23,6 +23,51 @@ class StripeWebhookController
         return 'Stripe';
     }
 
+    private string $canale = 'webhook';
+
+    protected function canaleDiIncasso(): string
+    {
+        return $this->canale;
+    }
+
+    /**
+     * Un incasso trovato rileggendo le sessioni da Stripe, prima di annullare
+     * un ordine (`order:check-unpaid`): lo registra come farebbe il webhook.
+     *
+     * @param  array<string, mixed>  $esito  come quello di StripePaymentService::sessioneChiusaDellOrdine()
+     */
+    public function registraIncassoRiletto(array $esito): void
+    {
+        $this->canale = 'controllo prima dell\'annullo';
+        $this->handlePaymentCompleted($esito);
+    }
+
+    /**
+     * Un evento rifiutato in silenzio vuol dire pagamenti incassati e ordini
+     * annullati dopo un'ora: si avvisa, ma solo se sembrava davvero un
+     * evento di Stripe e non uno dei tanti POST a caso che arrivano su ogni
+     * indirizzo pubblico.
+     */
+    private function avvisaSeEraStripe(Request $request, string $motivo): void
+    {
+        $evento = json_decode($request->getContent(), true);
+
+        if (! is_array($evento) || ($evento['object'] ?? null) !== 'event' || ! str_starts_with((string) ($evento['id'] ?? ''), 'evt_')) {
+            return;
+        }
+
+        $tipo = is_string($evento['type'] ?? null) ? $evento['type'] : 'tipo sconosciuto';
+
+        app(AvvisoTecnico::class)->invia(
+            'Webhook Stripe rifiutato',
+            "Stripe ha mandato un evento ({$tipo}) e il sito l'ha rifiutato: {$motivo}.\n\n"
+                ."Finché non si sistema, i pagamenti con carta si registrano solo se il cliente torna sul sito o al controllo prima dell'annullo.\n"
+                .'Controllare STRIPE_WEBHOOK_SECRET a livello d\'app e l\'endpoint in Stripe → Developers → Webhooks.',
+            'stripe-webhook-rifiutato',
+            6 * 3600,
+        );
+    }
+
     /**
      * Handle incoming Stripe webhook events.
      */
@@ -38,12 +83,14 @@ class StripeWebhookController
             Log::warning('Stripe webhook: firma non valida', [
                 'error' => $e->getMessage(),
             ]);
+            $this->avvisaSeEraStripe($request, 'la firma non torna');
 
             return response()->json(['error' => 'Firma non valida'], 400);
         } catch (Throwable $e) {
             Log::error('Stripe webhook: errore verifica', [
                 'error' => $e->getMessage(),
             ]);
+            $this->avvisaSeEraStripe($request, 'la verifica è andata in errore ('.class_basename($e).')');
 
             return response()->json(['error' => 'Errore di verifica'], 400);
         }

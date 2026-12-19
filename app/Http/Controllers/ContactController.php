@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ContactRequest;
 use App\Models\ContactMessage;
 use App\Models\SiteSetting;
+use App\Support\FiltroDiSentry;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -38,7 +39,7 @@ class ContactController extends Controller
                 'status' => 'unread',
             ]);
         } catch (Throwable $e) {
-            Log::error('Errore salvataggio messaggio contatti nel database', ['error' => $e->getMessage()]);
+            Log::error('Errore salvataggio messaggio contatti nel database', ['error' => FiltroDiSentry::messaggioSenzaValori($e)]);
             // Non blocchiamo l'utente se il salvataggio fallisce, procediamo con l'invio email
         }
 

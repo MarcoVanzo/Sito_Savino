@@ -52,6 +52,24 @@ describe('meta pixel', () => {
         expect(calls()[2]).toEqual(['track', 'PageView', {}, { eventID: expect.any(String) }]);
     });
 
+    it('sulle pagine con il token dell\'ordine non manda niente, nemmeno l\'acquisto', async () => {
+        // Lo script di Meta allega da sé l'indirizzo della pagina: l'acquisto
+        // arriva a Meta dal server, senza token.
+        const { initMetaPixel, trackPageView, trackPurchase } = await freshModule();
+
+        window.history.pushState({}, '', '/shop/checkout/conferma/9f8e-uuid');
+        initMetaPixel('2048882385693445');
+        trackPageView();
+        trackPurchase({ orderNumber: 'SDB-2026-0009', value: 10 });
+
+        expect(calls().filter((call) => call[0] === 'track')).toHaveLength(0);
+
+        window.history.pushState({}, '', '/shop?fbclid=xyz');
+        trackPageView();
+        expect(calls().filter((call) => call[1] === 'PageView')).toHaveLength(1);
+        window.history.pushState({}, '', '/');
+    });
+
     it('spegne l\'advanced matching automatico prima di init', async () => {
         // Senza, lo script di Meta legge da solo i campi dei moduli (l'email
         // del checkout): deve arrivare prima di `init`, o non vale.

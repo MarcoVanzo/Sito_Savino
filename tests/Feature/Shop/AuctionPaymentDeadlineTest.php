@@ -9,8 +9,10 @@ use App\Models\Bid;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\AuctionService;
+use App\Services\Payments\StripePaymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -101,6 +103,9 @@ class AuctionPaymentDeadlineTest extends TestCase
             'payment_gateway' => PaymentGateway::Stripe,
         ]);
         $order->forceFill(['status' => OrderStatus::Pending])->save();
+        // Prima di annullare il comando chiede a Stripe se l'ordine è stato
+        // pagato: qui non lo è.
+        $this->mock(StripePaymentService::class, fn (MockInterface $stripe) => $stripe->shouldReceive('sessioneChiusaDellOrdine')->andReturnNull());
 
         // Un minuto oltre la soglia dell'ora.
         $this->travel(61)->minutes();

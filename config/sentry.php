@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\FiltroDiSentry;
 use App\Support\SentryDsn;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -73,10 +74,20 @@ return [
     'logs_channel_level' => env('SENTRY_LOG_LEVEL', env('SENTRY_LOGS_LEVEL', env('LOG_LEVEL', 'debug'))),
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#send_default_pii
-    // Deve restare `false`. Con `true` Sentry allega corpo della richiesta,
-    // cookie e IP: sul checkout significherebbe spedire indirizzi di spedizione
-    // e dati dei clienti a un servizio terzo, senza base giuridica per farlo.
+    // Deve restare `false`: con `true` Sentry allega cookie, IP e utente.
+    // Da solo però NON basta: il corpo della richiesta lo governa
+    // `max_request_body_size`, e fino al 19/12/2026 un errore sul POST di
+    // accesso spediva email e password in chiaro.
     'send_default_pii' => env('SENTRY_SEND_DEFAULT_PII', false),
+
+    // Mai il corpo della richiesta: moduli d'accesso, checkout, contatti.
+    'max_request_body_size' => 'none',
+
+    // Ultimo filtro prima dell'invio: credenziali nelle intestazioni, token
+    // negli indirizzi, valori negli errori SQL (App\Support\FiltroDiSentry).
+    // Callable in forma di array: resta compatibile con `config:cache`.
+    'before_send' => [FiltroDiSentry::class, 'evento'],
+    'before_send_transaction' => [FiltroDiSentry::class, 'transazione'],
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore_exceptions
     //

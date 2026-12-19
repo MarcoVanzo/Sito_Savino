@@ -4,10 +4,12 @@ namespace App\Console\Commands;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentGateway;
+use App\Http\Controllers\Webhooks\StripeWebhookController;
 use App\Mail\OrderCancelled;
 use App\Mail\OrderPaymentReminder;
 use App\Models\Order;
 use App\Services\AvvisoTecnico;
+use App\Services\Payments\StripePaymentService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -120,6 +122,10 @@ class CheckUnpaidOrders extends Command
             ->get();
 
         foreach ($ordersToCancel as $order) {
+            if (! $this->nessunIncassoSuStripe($order)) {
+                continue;
+            }
+
             if ($this->cancelOrder($order)) {
                 $cancelled++;
             }
@@ -135,6 +141,58 @@ class CheckUnpaidOrders extends Command
         ]);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Prima di annullare un ordine Stripe si rilegge da Stripe se è stato
+     * pagato. Senza webhook (segreto sbagliato, endpoint spento) il sito non
+     * lo saprebbe, e un pagamento incassato diventerebbe un ordine annullato
+     * con email al cliente. Un incasso trovato qui si registra e si avvisa:
+     * vuol dire che il webhook non arriva.
+     *
+     * @return bool true se si può annullare
+     */
+    private function nessunIncassoSuStripe(Order $order): bool
+    {
+        if ($order->payment_gateway !== PaymentGateway::Stripe || blank(config('services.stripe.secret'))) {
+            return true;
+        }
+
+        try {
+            $esito = app(StripePaymentService::class)->sessioneChiusaDellOrdine($order);
+        } catch (Throwable $e) {
+            // Senza risposta da Stripe non si annulla: si riprova al giro
+            // dopo, fra dieci minuti.
+            Log::warning('CheckUnpaidOrders: Stripe non risponde, annullamento rimandato', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+            app(AvvisoTecnico::class)->invia(
+                'Stripe non risponde al controllo degli ordini',
+                "Prima di annullare gli ordini non pagati il sito chiede a Stripe se sono stati pagati, e Stripe non risponde ({$e->getMessage()}).\n\n"
+                    .'Gli ordini restano in attesa (merce bloccata) finché Stripe non torna a rispondere. Controllare STRIPE_SECRET.',
+                'stripe-controllo-annulli',
+                6 * 3600,
+            );
+
+            return false;
+        }
+
+        if ($esito === null) {
+            return true;
+        }
+
+        app(StripeWebhookController::class)->registraIncassoRiletto($esito);
+
+        app(AvvisoTecnico::class)->invia(
+            'Pagamento Stripe registrato senza webhook',
+            "L'ordine {$order->order_number} era pagato su Stripe ma il sito non lo sapeva: l'ha scoperto prima di annullarlo e l'ha registrato.\n\n"
+                .'Vuol dire che il webhook di Stripe non arriva o viene rifiutato. Controllare STRIPE_WEBHOOK_SECRET e Stripe → Developers → Webhooks.',
+            'stripe-incasso-senza-webhook',
+            6 * 3600,
+        );
+
+        return false;
     }
 
     /**

@@ -39,9 +39,12 @@ class CheckoutController extends Controller
     // è PayPal — Stripe incassa da sé prima di rimandare il cliente indietro.
     use HandlesPaymentWebhooks;
 
+    /** Il gateway dell'incasso registrato al ritorno, per log ed eventi. */
+    private string $gatewayDelRitorno = 'PayPal';
+
     protected function getGatewayName(): string
     {
-        return 'PayPal';
+        return $this->gatewayDelRitorno;
     }
 
     public function __construct(
@@ -193,7 +196,7 @@ class CheckoutController extends Controller
             abort(403);
         }
 
-        if ($this->incassaAlRitornoDaPayPal($request, $order)) {
+        if ($this->incassaAlRitornoDaPayPal($request, $order) || $this->incassaAlRitornoDaStripe($request, $order)) {
             $order->refresh()->load(['items.product', 'user']);
         }
 
@@ -259,6 +262,56 @@ class CheckoutController extends Controller
             report($e);
 
             Log::error('PayPal: cattura al ritorno non riuscita', [
+                'order_id' => $order->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Rilegge da Stripe la sessione con cui il cliente torna (`session_id`).
+     *
+     * Come per PayPal: se il webhook non arriva — segreto copiato male,
+     * endpoint spento — l'ordine pagato resterebbe in attesa e dopo un'ora
+     * `order:check-unpaid` lo annullerebbe, con email al cliente. Il webhook
+     * che arriva lo stesso trova il lavoro fatto e si ferma sull'idempotenza.
+     *
+     * @return bool true se il pagamento è stato registrato adesso
+     */
+    private function incassaAlRitornoDaStripe(Request $request, Order $order): bool
+    {
+        $sessione = trim((string) $request->query('session_id', ''));
+
+        if (! str_starts_with($sessione, 'cs_')
+            || $order->payment_gateway !== PaymentGateway::Stripe
+            || $order->payment_id !== null
+            || $order->status !== OrderStatus::Pending) {
+            return false;
+        }
+
+        // La pagina si ricarica da sola ogni cinque secondi finché l'ordine è
+        // in attesa: una domanda a Stripe ogni trenta basta.
+        if (! Cache::add("stripe:ritorno:{$order->id}", true, 30)) {
+            return false;
+        }
+
+        try {
+            $esito = app(StripePaymentService::class)->sessioneDelRitorno($order, $sessione);
+
+            if ($esito === null) {
+                return false;
+            }
+
+            $this->gatewayDelRitorno = 'Stripe';
+            $this->handlePaymentCompleted($esito);
+
+            return true;
+        } catch (Throwable $e) {
+            report($e);
+
+            Log::error('Stripe: rilettura della sessione al ritorno non riuscita', [
                 'order_id' => $order->id,
                 'error' => $e->getMessage(),
             ]);
