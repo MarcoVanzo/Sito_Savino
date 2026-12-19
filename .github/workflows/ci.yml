@@ -209,14 +209,38 @@ jobs:
     needs: build-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     concurrency:
       group: deploy-production
       cancel-in-progress: true
     steps:
+      # App Platform compila l'ultimo commit di main, non quello provato qui:
+      # se nel frattempo ne è arrivato un altro, questo deploy lo porterebbe
+      # online prima dei suoi test. Si lascia il posto alla sua run. Se quella
+      # fallisce non parte nessun deploy finché main non torna verde. I push di
+      # sola documentazione non hanno una run e non fermano nulla.
+      - name: Cerca run più recenti su main
+        id: recenti
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUESTA: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          successive=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=30" \
+            --jq "[.workflow_runs[] | select(.run_number > ${QUESTA})] | length")
+          echo "successive=${successive}" >> "$GITHUB_OUTPUT"
+          if [ "$successive" -gt 0 ]; then
+            echo "::warning::Deploy lasciato alla run più recente di main (${successive} dopo questa)."
+          fi
+
       - name: Checkout codice
+        if: steps.recenti.outputs.successive == '0'
         uses: actions/checkout@v7
 
       - name: Deploy su App Platform
+        if: steps.recenti.outputs.successive == '0'
         uses: digitalocean/app_action/deploy@cc55bc9b848d25f9c1c9f831cf843fbab3fbfb15 # v2
         with:
           token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
