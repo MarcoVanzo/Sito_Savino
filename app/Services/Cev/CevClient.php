@@ -3,8 +3,10 @@
 namespace App\Services\Cev;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use Throwable;
 
 /**
  * Accesso HTTP al vecchio portale competizioni della CEV.
@@ -21,6 +23,17 @@ class CevClient
     private const TENTATIVI_SULLA_PAGINA = 3;
 
     private const ATTESA_FRA_I_TENTATIVI_MS = 2000;
+
+    /**
+     * Attese fra i tentativi quando il portale risponde 5xx. Dietro ha due
+     * server: il 19/12/2026 uno dava 503 e l'altro no, e due tentativi a due
+     * secondi finivano entrambi su quello guasto. Distribuiti su un minuto
+     * trovano quello sano; un guasto vero fallisce comunque e avvisa.
+     */
+    private const ATTESE_SUI_GUASTI_MS = [2000, 10000, 20000, 30000];
+
+    /** Un timeout costa già trenta secondi: si riprova una volta sola. */
+    private const TENTATIVI_SULLA_CONNESSIONE = 2;
 
     private bool $primaRichiesta = true;
 
@@ -103,6 +116,8 @@ class CevClient
      */
     private function scarica(string $url, array $query): string
     {
+        $connessioniFallite = 0;
+
         try {
             $response = Http::withHeaders([
                 'User-Agent' => $this->userAgent,
@@ -110,7 +125,13 @@ class CevClient
                 'Accept-Language' => 'en-GB,en;q=0.9',
             ])
                 ->timeout($this->timeout)
-                ->retry(2, self::ATTESA_FRA_I_TENTATIVI_MS, throw: false)
+                ->retry(self::ATTESE_SUI_GUASTI_MS, when: function (?Throwable $e) use (&$connessioniFallite): bool {
+                    if ($e instanceof ConnectionException) {
+                        return ++$connessioniFallite < self::TENTATIVI_SULLA_CONNESSIONE;
+                    }
+
+                    return $e instanceof RequestException && $e->response->serverError();
+                }, throw: false)
                 ->get($url, $query);
         } catch (ConnectionException $e) {
             throw new CevException("Connessione a {$url} fallita: {$e->getMessage()}", previous: $e);

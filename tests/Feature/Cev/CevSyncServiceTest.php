@@ -13,6 +13,7 @@ use App\Services\AvvisoTecnico;
 use App\Services\Cev\CevException;
 use App\Services\Cev\CevSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
@@ -49,6 +50,9 @@ class CevSyncServiceTest extends TestCase
      */
     private array $trasformazioniPer = [];
 
+    /** @var list<int> stati HTTP d'errore da servire prima delle pagine buone */
+    private array $guasti = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -66,7 +70,9 @@ class CevSyncServiceTest extends TestCase
         Team::firstOrCreate(['slug' => 'serie-b1'], ['name' => 'Serie B1 / U19', 'is_internal' => true, 'category' => 'B1']);
         $this->savino = Team::create(['name' => 'Savino Del Bene Volley', 'slug' => 'savino-del-bene-volley', 'is_internal' => true, 'category' => 'A1']);
 
-        Http::fake(fn (Request $request) => Http::response($this->pagina($request->url())));
+        Http::fake(fn (Request $request) => $this->guasti !== []
+            ? Http::response('Service Unavailable', array_shift($this->guasti))
+            : Http::response($this->pagina($request->url())));
     }
 
     /**
@@ -270,6 +276,76 @@ class CevSyncServiceTest extends TestCase
 
         $this->assertSame('Pool D', $stats['girone']);
         $this->assertSame(2, $richieste);
+    }
+
+    #[Test]
+    public function un_server_del_portale_guasto_si_riprova_finche_risponde_quello_sano(): void
+    {
+        Sleep::fake();
+        $this->guasti = [503, 503, 503, 503];
+
+        $stats = $this->sync(1948, 2026);
+
+        $this->assertSame('Pool D', $stats['girone']);
+        Sleep::assertSequence([
+            Sleep::for(2)->seconds(),
+            Sleep::for(10)->seconds(),
+            Sleep::for(20)->seconds(),
+            Sleep::for(30)->seconds(),
+        ]);
+    }
+
+    #[Test]
+    public function un_portale_tutto_guasto_fallisce_dopo_cinque_tentativi(): void
+    {
+        Sleep::fake();
+        $this->guasti = array_fill(0, 20, 503);
+
+        try {
+            $this->sync(1948, 2026);
+            $this->fail('Il sync doveva fallire.');
+        } catch (CevException $e) {
+            $this->assertStringContainsString('HTTP 503', $e->getMessage());
+        }
+
+        Http::assertSentCount(5);
+    }
+
+    #[Test]
+    public function una_pagina_che_non_esiste_non_si_richiede(): void
+    {
+        Sleep::fake();
+        $this->guasti = [404];
+
+        try {
+            $this->sync(1948, 2026);
+            $this->fail('Il sync doveva fallire.');
+        } catch (CevException $e) {
+            $this->assertStringContainsString('HTTP 404', $e->getMessage());
+        }
+
+        Http::assertSentCount(1);
+    }
+
+    #[Test]
+    public function una_connessione_che_cade_si_riprova_una_volta_sola(): void
+    {
+        Sleep::fake();
+        $tentativi = 0;
+        $this->trasformazioniPer['competizione-1948'] = function () use (&$tentativi): never {
+            $tentativi++;
+
+            throw new ConnectionException('timeout');
+        };
+
+        try {
+            $this->sync(1948, 2026);
+            $this->fail('Il sync doveva fallire.');
+        } catch (CevException $e) {
+            $this->assertStringContainsString('Connessione a', $e->getMessage());
+        }
+
+        $this->assertSame(2, $tentativi);
     }
 
     #[Test]
