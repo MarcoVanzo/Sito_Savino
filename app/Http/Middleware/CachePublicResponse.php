@@ -60,6 +60,7 @@ class CachePublicResponse
             $this->mightBeAuthenticated($request) ||
             $request->user() ||
             $request->hasHeader('X-Inertia') || // Inertia partial reloads need fresh data
+            $this->haParametriFuoriDallIndirizzo($request) ||
             // I crawler social ricevono da ServeSocialCrawlerMeta un HTML
             // minimale con i soli meta og:. La chiave di cache non contiene lo
             // User-Agent, quindi senza questa esclusione quella risposta ridotta
@@ -148,6 +149,18 @@ class CachePublicResponse
         // La guardia `web` è di sessione (config/auth.php): dal framework
         // 13.38 il tipo lo dice già, il controllo instanceof era ridondante.
         return $request->cookies->has(Auth::guard('web')->getRecallerName());
+    }
+
+    /**
+     * La chiave di cache è il solo indirizzo. Con un `Content-Type` JSON però
+     * Laravel legge `request('page')` e la paginazione dal corpo anche in una
+     * GET, e ignora la query string: la pagina che ne esce non è quella del suo
+     * indirizzo, quindi non si legge e non si scrive. Un browser non manda mai
+     * una GET così.
+     */
+    private function haParametriFuoriDallIndirizzo(Request $request): bool
+    {
+        return $request->isJson() || $request->getContent() !== '';
     }
 
     /**

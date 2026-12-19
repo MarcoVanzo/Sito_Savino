@@ -363,8 +363,10 @@ services:
     scope: RUN_AND_BUILD_TIME
     value: live
   # Identifica il webhook registrato su developer.paypal.com; serve a verificare
-  # la firma di ogni notifica. Puntato su /api/webhooks/paypal di questa app:
-  # cambiando dominio va rifatto il webhook e aggiornato questo valore.
+  # la firma di ogni notifica. Puntato su /api/webhooks/paypal del dominio.
+  # Cambiando dominio si MODIFICA l'indirizzo di quel webhook, mai se ne crea
+  # uno nuovo: avrebbe un altro identificativo, la firma non tornerebbe più e
+  # gli ordini resterebbero in attesa senza errori (docs/GO_LIVE.md).
   - key: PAYPAL_WEBHOOK_ID
     scope: RUN_AND_BUILD_TIME
     value: 13C19054TT859171H
