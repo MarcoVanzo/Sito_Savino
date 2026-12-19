@@ -128,7 +128,15 @@ const ogMeta = useOgMeta({
                         </li>
                     </ul>
                 </div>
-                <div class="bg-gradient-to-br from-savino-blue/10 to-savino-fucsia/10 rounded-2xl p-8 flex items-center justify-center min-h-[300px]">
+                <!-- La copertina caricata dal pannello prende il posto del riquadro col
+                     pallone. Intera, mai ritagliata: di solito è una grafica con scritte. -->
+                <img
+                    v-if="page?.cover_url"
+                    :src="page.cover_url"
+                    :alt="cd.camp_badge_title || page?.title || ''"
+                    class="w-full h-auto rounded-2xl"
+                />
+                <div v-else class="bg-gradient-to-br from-savino-blue/10 to-savino-fucsia/10 rounded-2xl p-8 flex items-center justify-center min-h-[300px]">
                     <div class="text-center">
                         <span class="text-6xl">🏐</span>
                         <p class="text-savino-blue font-bold mt-4 text-lg">{{ cd.camp_badge_title }}</p>
