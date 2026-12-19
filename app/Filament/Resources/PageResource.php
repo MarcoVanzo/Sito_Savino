@@ -244,6 +244,9 @@ class PageResource extends Resource
                         SpatieMediaLibraryFileUpload::make('cover')
                             ->label('Copertina')
                             ->collection('cover')
+                            ->helperText(fn (Get $get): ?string => PageTemplate::scelto($get('template'), PageTemplate::SummerCamp)
+                                ? 'Compare nel riquadro accanto alla descrizione del camp, al posto del pallone e del badge.'
+                                : null)
                             ->image()
                             ->maxSize(5120),
                     ]),
