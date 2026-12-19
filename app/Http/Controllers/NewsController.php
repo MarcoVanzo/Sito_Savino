@@ -19,10 +19,10 @@ class NewsController extends Controller
      */
     public function index(): Response
     {
-        $page = max(1, min((int) request('page', 1), 100));
+        $page = max(1, min((int) request()->query('page', '1'), 100));
         $locale = app()->getLocale();
 
-        $categorySlug = request('categoria') ?: request('category');
+        $categorySlug = request()->query('categoria') ?: request()->query('category');
         $category = $categorySlug
             ? Category::where('slug', $categorySlug)->firstOrFail()
             : null;
@@ -41,8 +41,11 @@ class NewsController extends Controller
                 ->orderByDesc('published_at')
                 ->orderByDesc('id')
                 ->paginate(12, ['*'], 'page', $page)
-                // Il filtro deve sopravvivere ai link di paginazione.
-                ->withQueryString();
+                // L'elenco resta in cache per tutti: nei link entrano solo il
+                // filtro e l'indirizzo del sito, mai i parametri (`fbclid`,
+                // `utm_*`) né la porta della richiesta che l'ha costruito.
+                ->withPath(url()->current())
+                ->appends($category !== null ? ['categoria' => $category->slug] : []);
 
             // Trasformiamo ogni post per estrarre la traduzione nella locale corrente prima di cacharlo.
             // ->through() restituisce un NUOVO paginator, non modifica l'originale.

@@ -31,7 +31,10 @@ return [
 
         'hot_url' => env('INERTIA_SSR_HOT_URL'),
 
-        'timeout' => env('INERTIA_SSR_TIMEOUT'),
+        // Secondi. Senza un valore vale quello del client HTTP di Laravel, 30:
+        // un Node bloccato (non caduto) terrebbe fermi per 30 secondi tutti i
+        // processi PHP. Oltre il tempo massimo la pagina esce senza SSR.
+        'timeout' => (int) env('INERTIA_SSR_TIMEOUT', 2),
 
         'ensure_bundle_exists' => (bool) env('INERTIA_SSR_ENSURE_BUNDLE_EXISTS', true),
 

@@ -192,4 +192,18 @@ class NewsControllerTest extends TestCase
             ->where('relatedPosts.0', fn ($voce) => array_keys(collect($voce)->all()) === $campi)
         );
     }
+
+    /** L'elenco e' in cache per tutti: i parametri di chi lo apre per primo no. */
+    #[Test]
+    public function i_link_di_paginazione_non_portano_i_parametri_del_primo_visitatore(): void
+    {
+        $categoria = Category::factory()->create();
+        Post::factory()->count(13)->create(['status' => PostStatus::Published])
+            ->each(fn (Post $post) => $post->categories()->attach($categoria));
+
+        $this->get('/news?categoria='.$categoria->slug.'&fbclid=personale')->assertOk();
+
+        $this->get('/news?categoria='.$categoria->slug)->assertInertia(fn ($page) => $page
+            ->where('posts.next_page_url', url('/news').'?categoria='.$categoria->slug.'&page=2'));
+    }
 }

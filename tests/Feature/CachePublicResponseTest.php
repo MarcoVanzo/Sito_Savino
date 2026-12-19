@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Enums\PostStatus;
 use App\Http\Middleware\CachePublicResponse;
+use App\Models\Post;
 use App\Models\Roster;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -192,5 +194,31 @@ class AutenticaSenzaCookie
         }
 
         return $next($request);
+    }
+
+    /**
+     * Con un `Content-Type` JSON Laravel legge i parametri dal corpo anche in
+     * una GET: la pagina non corrisponde piu' al suo indirizzo.
+     */
+    #[Test]
+    public function una_get_con_un_corpo_json_non_entra_nella_cache_degli_altri(): void
+    {
+        Post::factory()->create(['status' => PostStatus::Published]);
+
+        $this->call('GET', '/news', server: ['CONTENT_TYPE' => 'application/json'], content: '{"page":99}')
+            ->assertOk()
+            ->assertHeaderMissing('X-Page-Cache');
+
+        $this->get('/news')
+            ->assertHeader('X-Page-Cache', 'MISS')
+            ->assertInertia(fn ($page) => $page->has('posts.data', 1));
+    }
+
+    #[Test]
+    public function una_get_dichiarata_json_senza_corpo_non_usa_la_cache(): void
+    {
+        $this->call('GET', '/news?page=2', server: ['CONTENT_TYPE' => 'application/json'])
+            ->assertOk()
+            ->assertHeaderMissing('X-Page-Cache');
     }
 }

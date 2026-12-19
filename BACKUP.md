@@ -217,14 +217,11 @@ mano con il nuovo utente e far girare `verifica-restore.yml` sul dump prodotto.
 | `DO_PROD_SPACES_KEY` | Access Key per leggere il bucket di produzione |
 | `DO_PROD_SPACES_SECRET` | Secret Key per il bucket di produzione |
 
-### Step 6 — Configura Trusted Sources per il DB (se usi GitHub Actions per il dump)
+### Step 6 — Trusted Sources del DB: nessun intervento a mano
 
-Se vuoi che GitHub Actions faccia il dump diretto del DB:
+`backup-db.yml` aggiunge da solo l'IP del runner alle Trusted Sources del cluster prima del dump e lo toglie alla fine, anche se il dump fallisce (serve il secret `BACKUP_DO_DB_TOKEN`).
 
-1. Vai su **DigitalOcean → Databases → sito-savino-db → Settings → Trusted Sources**
-2. Aggiungi gli IP range di GitHub Actions oppure lascia aperto temporaneamente durante il backup
-
-> 💡 Alternativa: se il DB non è raggiungibile da GitHub Actions, considera di creare un Artisan command Laravel che gira sul worker DO.
+> ⚠️ **Mai** aggiungere gli intervalli di IP di GitHub né lasciare il database aperto: sono indirizzi condivisi da chiunque usi GitHub Actions.
 
 ### Step 7 — Attiva MFA sull'account DO
 
@@ -446,9 +443,9 @@ Vai su **GitHub → Actions → Backup Database (o Media) → Run workflow** per
 
 ### Il workflow fallisce con "Connection refused" sul DB
 
-Il database MySQL managed è dietro firewall. Soluzioni:
-1. Aggiungi gli IP di GitHub Actions nelle **Trusted Sources** del DB
-2. Oppure crea un Artisan command che gira sul worker DO
+Il database è dietro firewall e il workflow apre da solo il passaggio al proprio IP (Step 6). Se non si collega:
+1. Guarda nel log il passo che aggiunge l'IP alle Trusted Sources: di solito è `BACKUP_DO_DB_TOKEN` scaduto o senza permessi.
+2. Rilancia il workflow. Non aprire il firewall a mano.
 
 ### Il workflow fallisce con "Access Denied" su Spaces
 
