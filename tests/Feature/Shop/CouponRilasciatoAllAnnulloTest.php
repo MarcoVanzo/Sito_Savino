@@ -6,8 +6,10 @@ use App\Enums\OrderStatus;
 use App\Models\Coupon;
 use App\Models\CouponUsage;
 use App\Models\Order;
+use App\Services\Payments\StripePaymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -90,6 +92,9 @@ class CouponRilasciatoAllAnnulloTest extends TestCase
         $this->freezeTime();
         [$coupon, $order] = $this->ordineConCoupon();
         $order->forceFill(['payment_gateway' => 'stripe'])->save();
+        // Prima di annullare il comando chiede a Stripe se l'ordine è stato
+        // pagato: qui non lo è.
+        $this->mock(StripePaymentService::class, fn (MockInterface $stripe) => $stripe->shouldReceive('sessioneChiusaDellOrdine')->andReturnNull());
 
         $this->travel(2)->hours();
         $this->artisan('order:check-unpaid')->assertSuccessful();

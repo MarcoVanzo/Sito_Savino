@@ -126,6 +126,27 @@ describe('analytics', () => {
         expect(views.at(-1)[2].page_title).toBe('Roster');
     });
 
+    it('sulla conferma d\'ordine GA4 non riceve il token, neanche negli eventi successivi', async () => {
+        const { initAnalytics, trackPageView } = await freshModule();
+
+        initAnalytics('G-TEST12345', true);
+        window.history.pushState({}, '', '/shop/checkout/conferma/9f8e-uuid?token=PAYPAL&PayerID=X');
+        trackPageView();
+
+        const voci = [...window.dataLayer].map((entry) => JSON.stringify([...entry]));
+        const vista = [...window.dataLayer].filter((entry) => entry[0] === 'event' && entry[1] === 'page_view').at(-1);
+        const impostazione = [...window.dataLayer].filter((entry) => entry[0] === 'set').at(-1);
+
+        expect(vista[2].page_location).toBe(`${window.location.origin}/shop/checkout/conferma/[nascosto]`);
+        expect(impostazione[1].page_location).toBe(vista[2].page_location);
+        expect(voci.some((voce) => voce.includes('9f8e-uuid') || voce.includes('PAYPAL'))).toBe(false);
+
+        window.history.pushState({}, '', '/news');
+        trackPageView();
+        const successiva = [...window.dataLayer].filter((entry) => entry[0] === 'set').at(-1);
+        expect(successiva[1].page_referrer).toBe(vista[2].page_location);
+    });
+
     it('non invia visualizzazioni finché il tag non è caricato', async () => {
         const { initAnalytics, trackPageView } = await freshModule();
 

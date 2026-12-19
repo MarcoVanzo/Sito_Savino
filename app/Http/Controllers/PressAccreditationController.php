@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\PressAccreditationRequest;
 use App\Models\ContactMessage;
 use App\Models\SiteSetting;
+use App\Support\FiltroDiSentry;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -69,7 +70,7 @@ class PressAccreditationController extends Controller
                 'extra_data' => [...$dettagli, 'lingua' => app()->getLocale()],
             ]);
         } catch (Throwable $e) {
-            Log::error('Errore salvataggio richiesta accredito nel database', ['error' => $e->getMessage()]);
+            Log::error('Errore salvataggio richiesta accredito nel database', ['error' => FiltroDiSentry::messaggioSenzaValori($e)]);
         }
 
         try {

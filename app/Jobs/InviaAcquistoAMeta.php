@@ -113,7 +113,9 @@ class InviaAcquistoAMeta implements ShouldBeUnique, ShouldQueue
             'event_time' => ($order->paid_at ?? now())->getTimestamp(),
             'event_id' => self::eventId($order),
             'action_source' => 'website',
-            'event_source_url' => $order->successUrl(),
+            // La pagina del checkout, non quella di conferma: il suo
+            // indirizzo porta il token che apre l'ordine senza accesso.
+            'event_source_url' => route('shop.checkout'),
             'user_data' => array_filter([
                 'em' => $this->impronte([$order->user->email ?? $order->guest_email], fn (string $email): string => mb_strtolower(trim($email))),
                 'ph' => $this->impronte([$order->phone ?? $order->guest_phone], fn (string $telefono): string => $this->telefono($telefono, (string) $order->country)),

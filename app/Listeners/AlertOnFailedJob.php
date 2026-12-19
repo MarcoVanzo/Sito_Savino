@@ -5,6 +5,7 @@ namespace App\Listeners;
 use App\Enums\EsitoAvviso;
 use App\Services\AdminNotificationService;
 use App\Services\AvvisoTecnico;
+use App\Support\FiltroDiSentry;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Str;
 
@@ -58,7 +59,7 @@ class AlertOnFailedJob
             return;
         }
 
-        $esito = $this->notifications->notifyJobFailed($jobName, $event->exception->getMessage(), $event->job->getQueue());
+        $esito = $this->notifications->notifyJobFailed($jobName, FiltroDiSentry::messaggioSenzaValori($event->exception), $event->job->getQueue());
 
         // Email non partita: il prossimo fallimento dello stesso job riprova,
         // invece di tacere per tutta l'ora.

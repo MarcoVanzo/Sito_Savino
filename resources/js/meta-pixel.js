@@ -21,6 +21,7 @@
  *    di Meta si aspetta di trovare in coda quando finisce di caricarsi.
  */
 
+import { eIndirizzoRiservato } from './Support/indirizziRiservati.js';
 import { unaVoltaPerOrdine } from './Support/unaVoltaPerOrdine.js';
 
 let pixelId = null;
@@ -170,6 +171,12 @@ export function eventIdDellAcquisto(orderNumber) {
  */
 function track(event, params, { metodo = 'track', eventId = nuovoEventId() } = {}) {
     if (!pixelId || !scriptLoaded || !window.fbq || !allowed()) return false;
+
+    // Lo script di Meta allega da sé l'indirizzo della pagina e non si può
+    // riscrivere: sulle pagine che portano il token dell'ordine o un link
+    // firmato non parte niente. L'acquisto arriva comunque a Meta dal server
+    // (InviaAcquistoAMeta), con un indirizzo senza token.
+    if (eIndirizzoRiservato(window.location.href)) return false;
 
     window.fbq(metodo, event, params ?? {}, { eventID: eventId });
 

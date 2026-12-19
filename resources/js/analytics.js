@@ -13,6 +13,7 @@
  *    misura "pagina per pagina" che serve al pannello.
  */
 
+import { indirizzoPerLeStatistiche } from './Support/indirizziRiservati.js';
 import { unaVoltaPerOrdine } from './Support/unaVoltaPerOrdine.js';
 
 let measurementId = null;
@@ -33,6 +34,22 @@ let libraryLoaded = false;
 // Google è scritto così, e non è una svista da modernizzare.
 function gtag() {
     window.dataLayer.push(arguments);
+}
+
+let indirizzoPrecedente = null;
+
+/**
+ * L'indirizzo che gtag allega a ogni evento (GA4 e Ads), senza le chiavi
+ * degli ordini e dei link firmati (`indirizziRiservati.js`). Senza `set`
+ * gtag leggerebbe da sé `document.location` e `document.referrer`, interi.
+ */
+function impostaLIndirizzo(indirizzo = window.location.href) {
+    const pagina = indirizzoPerLeStatistiche(indirizzo, window.location.href);
+    const provenienza = indirizzoPrecedente ?? (document.referrer ? indirizzoPerLeStatistiche(document.referrer) : '');
+
+    gtag('set', { page_location: pagina, page_referrer: provenienza });
+
+    return pagina;
 }
 
 function ensureDataLayer() {
@@ -62,6 +79,7 @@ function loadScript() {
 
     scriptLoaded = true;
     loadLibrary(measurementId);
+    impostaLIndirizzo();
 
     // `send_page_view: false`: la prima visualizzazione la inviamo noi insieme a
     // tutte le altre, altrimenti la pagina d'ingresso verrebbe contata due volte.
@@ -75,6 +93,7 @@ function loadAds() {
 
     adsConfigured = true;
     loadLibrary(adsId);
+    impostaLIndirizzo();
     gtag('config', adsId);
 }
 
@@ -153,13 +172,16 @@ export function trackPageView(titolo = document.title, indirizzo = window.locati
     // chi ha detto di no.
     if (!measurementId || !scriptLoaded || !consentGranted) return;
 
-    const url = new URL(indirizzo, window.location.href);
+    const pagina = impostaLIndirizzo(indirizzo);
+    const url = new URL(pagina);
 
     gtag('event', 'page_view', {
-        page_location: url.href,
+        page_location: pagina,
         page_path: url.pathname + url.search,
         page_title: titolo,
     });
+
+    indirizzoPrecedente = pagina;
 }
 
 /**

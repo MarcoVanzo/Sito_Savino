@@ -115,6 +115,43 @@ class VisiteAiProdottiTest extends TestCase
         );
     }
 
+    #[Test]
+    public function la_visita_non_salva_token_firme_ne_email_dell_indirizzo(): void
+    {
+        $this->get(route('shop', ['utm_source' => 'ig', 'token' => 'segreto', 'email' => 'a@b.it']), [
+            'Referer' => 'https://savinodelbenevolley.it/shop/checkout/conferma/9f8e-uuid?token=PAYPAL',
+        ])->assertOk();
+
+        $metadati = ShopEvent::views()->sole()->metadata;
+        $this->assertSame(route('shop', ['utm_source' => 'ig']), $metadati['url']);
+        $this->assertSame('https://savinodelbenevolley.it/shop/checkout/conferma/[nascosto]', $metadati['referer']);
+    }
+
+    #[Test]
+    public function le_visite_gia_registrate_perdono_il_token_dell_ordine(): void
+    {
+        $visita = fn (string $url, ?string $referer = null) => ShopEvent::create([
+            'event_type' => 'view',
+            'metadata' => ['url' => $url, 'referer' => $referer],
+        ]);
+
+        $conferma = $visita('https://savinodelbenevolley.it/shop/checkout/conferma/9f8e-uuid?token=PAYPAL&PayerID=X', 'https://www.paypal.com/');
+        $ordine = $visita('https://savinodelbenevolley.it/en/shop/order/SDB-2026-0001');
+        $vetrina = $visita('https://savinodelbenevolley.it/shop?utm_source=ig');
+        $primaDellaVetrina = $vetrina->fresh()->getRawOriginal('metadata');
+
+        $migrazione = require database_path('migrations/2026_12_19_155901_togli_i_token_dagli_indirizzi_degli_eventi_dello_shop.php');
+        $migrazione->up();
+        $migrazione->up();
+
+        $this->assertSame(
+            ['url' => 'https://savinodelbenevolley.it/shop/checkout/conferma/[nascosto]', 'referer' => 'https://www.paypal.com/'],
+            $conferma->fresh()->metadata,
+        );
+        $this->assertSame('https://savinodelbenevolley.it/en/shop/order/[nascosto]', $ordine->fresh()->metadata['url']);
+        $this->assertSame($primaDellaVetrina, $vetrina->fresh()->getRawOriginal('metadata'));
+    }
+
     private function prodotto(): Product
     {
         return Product::factory()->create([
