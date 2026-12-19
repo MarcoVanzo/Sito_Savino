@@ -11,8 +11,13 @@
  *    ricarica più la pagina, e senza un `page_view` a ogni navigazione GA4
  *    attribuirebbe tutto il traffico alla pagina d'ingresso. È esattamente la
  *    misura "pagina per pagina" che serve al pannello.
+ *
+ * 3. Gli indirizzi partono ripuliti (`indirizziSenzaSegreti.js`): quello della
+ *    conferma d'ordine contiene il token che apre l'ordine, e gtag, se non gli
+ *    si dice altro, manda da se' l'indirizzo completo con ogni evento.
  */
 
+import { indirizzoPerLeStatistiche } from './Support/indirizziSenzaSegreti.js';
 import { unaVoltaPerOrdine } from './Support/unaVoltaPerOrdine.js';
 
 let measurementId = null;
@@ -55,6 +60,25 @@ function loadLibrary(id) {
     document.head.appendChild(script);
 
     gtag('js', new Date());
+    dichiaraLaPagina();
+}
+
+/**
+ * L'indirizzo ripulito per tutti gli eventi che seguono, compresi quelli che
+ * gtag raccoglie da solo (scorrimento, clic in uscita). Anche il referrer: dopo
+ * un caricamento intero e' la pagina precedente del sito, token compreso.
+ *
+ * @returns {URL}
+ */
+function dichiaraLaPagina(indirizzo = window.location.href) {
+    const url = indirizzoPerLeStatistiche(indirizzo);
+    const campi = { page_location: url.href };
+
+    if (document.referrer) campi.page_referrer = indirizzoPerLeStatistiche(document.referrer).href;
+
+    gtag('set', campi);
+
+    return url;
 }
 
 function loadScript() {
@@ -148,12 +172,14 @@ export function updateAnalyticsConsent(granted) {
  * ancora quelli della pagina precedente.
  */
 export function trackPageView(titolo = document.title, indirizzo = window.location.href) {
+    // Prima del controllo: con il solo Google Ads non ci sono visualizzazioni,
+    // ma l'indirizzo da dichiarare cambia lo stesso.
+    const url = libraryLoaded ? dichiaraLaPagina(indirizzo) : null;
+
     // Il tag caricato non si può togliere, ma dopo una revoca smette di ricevere
     // visualizzazioni: continuare a mandarle vorrebbe dire misurare comunque
     // chi ha detto di no.
     if (!measurementId || !scriptLoaded || !consentGranted) return;
-
-    const url = new URL(indirizzo, window.location.href);
 
     gtag('event', 'page_view', {
         page_location: url.href,
@@ -171,7 +197,9 @@ export function trackPageView(titolo = document.title, indirizzo = window.locati
 function track(evento, parametri) {
     if (!measurementId || !scriptLoaded || !consentGranted) return false;
 
-    gtag('event', evento, parametri);
+    // Esplicito: un evento puo' partire prima che la visualizzazione della
+    // pagina nuova abbia aggiornato l'indirizzo dichiarato.
+    gtag('event', evento, { ...parametri, page_location: indirizzoPerLeStatistiche(window.location.href).href });
 
     return true;
 }
@@ -246,6 +274,7 @@ function trackAdsPurchase({ orderNumber, value, currency }) {
             value: Number(value) || 0,
             currency,
             transaction_id: String(orderNumber),
+            page_location: indirizzoPerLeStatistiche(window.location.href).href,
         });
 
         return true;

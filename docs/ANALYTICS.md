@@ -139,7 +139,10 @@ rielabora più (48 ore).
 Consent Mode v2 con tutto negato di partenza, tag caricato solo dopo il consenso
 sui cookie di statistica, e un `page_view` a ogni navigazione Inertia — senza
 quello, in una SPA tutto il traffico risulterebbe sulla pagina d'ingresso e non
-esisterebbe nessun "pagina per pagina".
+esisterebbe nessun "pagina per pagina". Gli indirizzi partono senza token né
+parametri personali (`Support/indirizziSenzaSegreti.js`, lo stesso elenco di
+Sentry): la conferma d'ordine compare come `/shop/checkout/conferma/[nascosto]`.
+Una rotta nuova con un token nell'indirizzo va aggiunta lì.
 
 ### Analytics Social
 

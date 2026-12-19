@@ -5,7 +5,7 @@ vi.mock('@sentry/vue', () => ({ init }));
 const ricarica = vi.hoisted(() => ({ inCorso: false }));
 vi.mock('./Support/ricaricaDopoIlRilascio.js', () => ({ ricaricaInCorso: () => ricarica.inCorso }));
 
-const { avviaLaDiagnostica, opzioniDiSentry, paginaTradotta, ripulisciIndirizzo, TUNNEL, vieneDaCodiceIniettato } =
+const { avviaLaDiagnostica, opzioniDiSentry, paginaTradotta, TUNNEL, vieneDaCodiceIniettato } =
     await import('./diagnostica.js');
 
 describe('diagnostica', () => {
@@ -80,21 +80,6 @@ describe('diagnostica', () => {
         expect(
             ignorato('TypeError: Failed to fetch dynamically imported module: https://sito.test/build/assets/CookieConsent-DgOpX9Gd.js'),
         ).toBe(false);
-    });
-
-    it('non manda token ed email contenuti negli indirizzi', () => {
-        expect(ripulisciIndirizzo('https://sito.test/reset-password/abc123?email=a%40b.it')).toBe(
-            'https://sito.test/reset-password/[nascosto]',
-        );
-        expect(ripulisciIndirizzo('/shop/checkout/conferma/9f8e?token=PAYPAL&PayerID=X')).toBe(
-            '/shop/checkout/conferma/[nascosto]',
-        );
-        expect(ripulisciIndirizzo('/en/shop/order/tok/receipt')).toBe('/en/shop/order/[nascosto]/receipt');
-        expect(ripulisciIndirizzo('/shop/checkout/asta/uuid-1/annullato')).toBe('/shop/checkout/asta/[nascosto]/annullato');
-        expect(ripulisciIndirizzo('/verify-email/12/0123456789abcdef0123456789abcdef')).toBe('/verify-email/[nascosto]');
-        // Il «riprova» è una POST col token dell'ordine: finisce nei breadcrumb XHR.
-        expect(ripulisciIndirizzo('/shop/checkout/retry/9f8e-uuid')).toBe('/shop/checkout/retry/[nascosto]');
-        expect(ripulisciIndirizzo('/news/una-notizia')).toBe('/news/una-notizia');
     });
 
     it('ripulisce URL della pagina e breadcrumb prima di spedire', () => {

@@ -126,6 +126,34 @@ describe('analytics', () => {
         expect(views.at(-1)[2].page_title).toBe('Roster');
     });
 
+    it('il token dell\'ordine non arriva a Google con nessun evento', async () => {
+        const { initAnalytics, trackPageView, trackPurchase, trackTicketClick } = await freshModule();
+        const referrer = vi.spyOn(document, 'referrer', 'get')
+            .mockReturnValue(`${window.location.origin}/shop/checkout/asta/TOKENSEGRETO`);
+        sessionStorage.clear();
+        window.history.pushState({}, '', '/shop/checkout/conferma/TOKENSEGRETO?session_id=TOKENSEGRETO&utm_source=ig');
+
+        initAnalytics('G-TEST12345', true, { adsId: 'AW-123456789', adsPurchaseLabel: 'abcDEF', hasMarketingConsent: true });
+        trackPageView();
+        trackPurchase({ orderNumber: 'SDB-2026-0200', value: 10 });
+        trackTicketClick('biglietti');
+
+        const inviati = [...window.dataLayer].map((voce) => [...voce]);
+        expect(JSON.stringify(inviati)).not.toContain('TOKENSEGRETO');
+
+        // Dichiarato prima di ogni `config`, e presente in ogni evento.
+        const comandi = inviati.map((voce) => voce[0]);
+        expect(comandi.indexOf('set')).toBeLessThan(comandi.indexOf('config'));
+        const eventi = inviati.filter((voce) => voce[0] === 'event');
+        expect(eventi.map((voce) => voce[1])).toEqual(['page_view', 'page_view', 'purchase', 'conversion', 'ticket_click']);
+        for (const [, , parametri] of eventi) {
+            expect(parametri.page_location).toContain('/shop/checkout/conferma/[nascosto]?utm_source=ig');
+        }
+
+        referrer.mockRestore();
+        window.history.pushState({}, '', '/');
+    });
+
     it('non invia visualizzazioni finché il tag non è caricato', async () => {
         const { initAnalytics, trackPageView } = await freshModule();
 
@@ -155,6 +183,7 @@ describe('analytics: e-commerce', () => {
         trackBeginCheckout({ value: 159.8, items: [{ id: 12, name: 'Maglia gara', price: 79.9, quantity: 2 }] });
 
         expect(eventi('view_item')[0]).toEqual({
+            page_location: window.location.href,
             currency: 'EUR',
             value: 79.9,
             items: [{ item_id: '12', item_name: 'Maglia gara', price: 79.9, quantity: 1 }],
@@ -249,7 +278,7 @@ describe('analytics: Consent Mode e Google Ads', () => {
         trackPurchase(ordine);
         trackPurchase(ordine);
 
-        expect(conversioni()).toEqual([{ send_to: 'AW-123456789/abcDEF', value: 40, currency: 'EUR', transaction_id: 'SDB-2026-0100' }]);
+        expect(conversioni()).toEqual([{ send_to: 'AW-123456789/abcDEF', value: 40, currency: 'EUR', transaction_id: 'SDB-2026-0100', page_location: window.location.href }]);
     });
 
     it('senza etichetta d\'acquisto Ads non manda conversioni', async () => {

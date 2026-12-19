@@ -109,7 +109,7 @@ describe('conversioni: biglietteria e moduli', () => {
 
         const ga4Clic = window.dataLayer.find((voce) => voce[0] === 'event' && voce[1] === 'ticket_click');
         const pixelClic = window.fbq.queue.find((voce) => voce[1] === 'TicketClick');
-        expect(ga4Clic[2]).toEqual({ destinazione: 'https://www.vivaticket.com/it/ticket/savino' });
+        expect(ga4Clic[2]).toMatchObject({ destinazione: 'https://www.vivaticket.com/it/ticket/savino' });
         expect(pixelClic[0]).toBe('trackCustom');
     });
 
@@ -120,7 +120,7 @@ describe('conversioni: biglietteria e moduli', () => {
         pixel.initMetaPixel('2048882385693445', { needsConsent: true, hasConsent: true });
         conversioni.moduloInviato('contatti');
 
-        expect(window.dataLayer.find((voce) => voce[1] === 'generate_lead')[2]).toEqual({ form_name: 'contatti' });
+        expect(window.dataLayer.find((voce) => voce[1] === 'generate_lead')[2]).toMatchObject({ form_name: 'contatti' });
         expect(window.fbq.queue.find((voce) => voce[1] === 'Lead')[2]).toEqual(expect.objectContaining({ content_name: 'contatti' }));
     });
 
