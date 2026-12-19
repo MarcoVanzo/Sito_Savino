@@ -113,6 +113,63 @@ class StripePaymentService implements PaymentGatewayInterface
     }
 
     /**
+     * La sessione con cui il cliente torna sul sito (`?session_id=`), riletta
+     * da Stripe: senza webhook è l'unico modo di sapere che ha pagato.
+     *
+     * Null se la sessione non è di questo ordine o non è chiusa; altrimenti
+     * lo stesso risultato del webhook (`completed` o `pending`).
+     *
+     * @return array{payment_id: ?string, status: string, capture_status: ?string, order_id: int, amount: ?float}|null
+     */
+    public function sessioneDelRitorno(Order $order, string $sessionId): ?array
+    {
+        return $this->esitoDellaSessione($order, $this->stripe->checkout->sessions->retrieve($sessionId));
+    }
+
+    /**
+     * Prima di annullare un ordine non pagato: le sessioni Stripe aperte da
+     * quando è nato l'ordine (anche quelle del «riprova»), alla ricerca di
+     * una chiusa che lo riguarda. Se il webhook non arriva — segreto copiato
+     * male, endpoint spento — l'ordine pagato verrebbe annullato.
+     *
+     * @return array{payment_id: ?string, status: string, capture_status: ?string, order_id: int, amount: ?float}|null
+     */
+    public function sessioneChiusaDellOrdine(Order $order): ?array
+    {
+        $sessioni = $this->stripe->checkout->sessions->all([
+            'created' => ['gte' => $order->created_at->copy()->subMinutes(5)->getTimestamp()],
+            'status' => 'complete',
+            'limit' => 100,
+        ]);
+
+        foreach ($sessioni->autoPagingIterator() as $sessione) {
+            $esito = $this->esitoDellaSessione($order, $sessione);
+
+            if ($esito !== null) {
+                return $esito;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{payment_id: ?string, status: string, capture_status: ?string, order_id: int, amount: ?float}|null
+     */
+    private function esitoDellaSessione(Order $order, mixed $sessione): ?array
+    {
+        if ((string) ($sessione['metadata']['order_id'] ?? '') !== (string) $order->id
+            || ($sessione['mode'] ?? null) !== 'payment'
+            || ($sessione['status'] ?? null) !== 'complete') {
+            return null;
+        }
+
+        $pagata = in_array($sessione['payment_status'] ?? null, ['paid', 'no_payment_required'], true);
+
+        return $this->sessioneDiPagamento($sessione, $pagata ? 'completed' : 'pending');
+    }
+
+    /**
      * Verify Stripe webhook signature and process the event.
      *
      * @param  string  $rawBody  Raw request body

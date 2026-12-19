@@ -24,28 +24,16 @@
  */
 
 import { ricaricaInCorso } from './Support/ricaricaDopoIlRilascio.js';
+import { ripulisciIndirizzo } from './Support/indirizziRiservati.js';
 
 export const TUNNEL = '/api/diagnostica';
 
 /**
- * Alcuni indirizzi del sito sono credenziali: il token del reset della
- * password, quello dell'ordine (apre indirizzi e articoli), quello del
- * checkout dell'asta, il link di verifica dell'email. La query porta email,
- * firme e il token di PayPal. Sentry li riceverebbe con l'URL della pagina e
- * con i breadcrumb di navigazione e di rete: l'informativa dice di no.
+ * Alcuni indirizzi del sito sono credenziali (token dell'ordine, del reset
+ * della password…): Sentry li riceverebbe con l'URL della pagina e con i
+ * breadcrumb di navigazione e di rete. Il filtro è lo stesso delle statistiche.
  */
-const SEGMENTI_SEGRETI =
-    /\/(reset-password|asta|conferma|confirmed|annullato|cancelled|ordine|order|retry|verify-email)\/[^/?#]+(\/[0-9a-f]{20,})?/gi;
-
-export function ripulisciIndirizzo(indirizzo) {
-    if (typeof indirizzo !== 'string' || indirizzo === '') {
-        return indirizzo;
-    }
-
-    return indirizzo
-        .replace(/[?#].*$/, '')
-        .replace(SEGMENTI_SEGRETI, (_, segmento) => `/${segmento}/[nascosto]`);
-}
+export { ripulisciIndirizzo };
 
 /**
  * Un errore che non passa da nessun nostro file.

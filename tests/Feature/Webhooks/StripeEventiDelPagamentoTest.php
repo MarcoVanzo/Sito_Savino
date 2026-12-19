@@ -50,6 +50,12 @@ class StripeEventiDelPagamentoTest extends TestCase
             {
                 $this->test->registra($params, $headers);
 
+                // Il controllo prima dell'annullo cerca le sessioni pagate:
+                // qui non ce n'è nessuna.
+                if (str_ends_with((string) parse_url($absUrl, PHP_URL_PATH), '/v1/checkout/sessions') && strtolower($method) === 'get') {
+                    return [json_encode(['object' => 'list', 'url' => '/v1/checkout/sessions', 'has_more' => false, 'data' => []]), 200, []];
+                }
+
                 return [json_encode(['id' => 're_1', 'object' => 'refund', 'url' => 'https://checkout.stripe.com/c/cs_1']), 200, []];
             }
         });

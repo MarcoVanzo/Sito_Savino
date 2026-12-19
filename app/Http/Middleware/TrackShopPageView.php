@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Product;
 use App\Models\ShopEvent;
+use App\Support\IndirizziRiservati;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -57,8 +58,10 @@ class TrackShopPageView
     {
         // Extract serializable values before closure to avoid
         // capturing the full Request (contains non-serializable WeakMap)
-        $fullUrl = $request->fullUrl();
-        $referer = $request->header('Referer');
+        // Senza token né firme: la conferma d'ordine passa di qui, e il suo
+        // indirizzo apre l'ordine a chiunque lo legga.
+        $fullUrl = IndirizziRiservati::ripulisci($request->fullUrl());
+        $referer = IndirizziRiservati::ripulisci($request->header('Referer'));
         $viewableType = $productId !== null ? (new Product)->getMorphClass() : null;
 
         dispatch(function () use ($fullUrl, $referer, $viewableType, $productId) {

@@ -235,6 +235,8 @@ class AcquistoMandatoAMetaDalServerTest extends TestCase
         $this->assertSame('Purchase', $evento['event_name']);
         $this->assertSame('purchase-'.$order->order_number, $evento['event_id']);
         $this->assertSame('website', $evento['action_source']);
+        $this->assertSame(route('shop.checkout'), $evento['event_source_url']);
+        $this->assertStringNotContainsString((string) $order->order_token, $evento['event_source_url']);
         $this->assertSame([hash('sha256', 'cliente@example.com')], $evento['user_data']['em']);
         $this->assertSame([hash('sha256', '393331234567')], $evento['user_data']['ph']);
         $this->assertSame('fb.1.1700000000000.123456789', $evento['user_data']['fbp']);
