@@ -227,6 +227,10 @@ return [
             'Europe/Vilnius' => ['VILNIUS', 'KAUNAS'],
         ],
         'timeout' => (int) env('CEV_TIMEOUT', 30),
+        // Giri consecutivi col portale irraggiungibile prima di avvisare, e
+        // ogni quanti giri ripetere l'avviso finché dura.
+        'failure_alert_threshold' => (int) env('CEV_FAILURE_ALERT_THRESHOLD', 3),
+        'failure_alert_repeat_every' => (int) env('CEV_FAILURE_ALERT_REPEAT_EVERY', 24),
         'user_agent' => env(
             'CEV_USER_AGENT',
             'SavinoDelBeneVolleyBot/1.0 (+https://www.savinodelbenevolley.it; calendario CEV)'

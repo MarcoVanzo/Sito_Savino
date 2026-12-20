@@ -28,7 +28,8 @@ class CevClient
      * Attese fra i tentativi quando il portale risponde 5xx. Dietro ha due
      * server: il 19/12/2026 uno dava 503 e l'altro no, e due tentativi a due
      * secondi finivano entrambi su quello guasto. Distribuiti su un minuto
-     * trovano quello sano; un guasto vero fallisce comunque e avvisa.
+     * trovano quello sano; se non basta ci pensa il giro dopo, e `cev:sync`
+     * avvisa solo quando il guasto dura (GuastiDelPortaleCev).
      */
     private const ATTESE_SUI_GUASTI_MS = [2000, 10000, 20000, 30000];
 
@@ -134,7 +135,11 @@ class CevClient
                 }, throw: false)
                 ->get($url, $query);
         } catch (ConnectionException $e) {
-            throw new CevException("Connessione a {$url} fallita: {$e->getMessage()}", previous: $e);
+            throw new CevIrraggiungibileException("Connessione a {$url} fallita: {$e->getMessage()}", previous: $e);
+        }
+
+        if ($response->serverError()) {
+            throw new CevIrraggiungibileException("{$url} ha risposto con HTTP {$response->status()}.");
         }
 
         if (! $response->successful()) {
