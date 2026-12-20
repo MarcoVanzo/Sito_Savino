@@ -188,7 +188,9 @@ valori garantiscono. Accenderli — o mandare a Sentry i log di un'applicazione
 che nei log scrive indirizzi email — significa cambiare prima la pagina, non
 dopo. Lo stesso vale per il tunnel: se un giorno il browser mandasse gli
 eventi direttamente a `sentry.io`, Sentry riceverebbe l'IP del visitatore e la
-frase dell'informativa diventerebbe falsa.
+frase dell'informativa diventerebbe falsa. Quei valori però non bastano per
+l'IP: App Platform lo scrive in `DO-Connecting-IP`, che l'SDK non riconosce, e
+fino al 20/12/2026 arrivava a Sentry. Lo toglie `App\Support\FiltroDiSentry`.
 
 **I caratteri tipografici non sono più fra questi.** Montserrat e Playfair
 Display arrivavano da `fonts.googleapis.com` su ogni pagina pubblica: l'IP del
