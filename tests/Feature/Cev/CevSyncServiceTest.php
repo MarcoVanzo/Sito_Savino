@@ -363,6 +363,47 @@ class CevSyncServiceTest extends TestCase
     }
 
     #[Test]
+    public function il_portale_irraggiungibile_avvisa_solo_dal_terzo_giro_di_fila(): void
+    {
+        Sleep::fake();
+        Exceptions::fake();
+        config()->set('services.cev.competition_id', 1948);
+        config()->set('services.cev.season_year', 2026);
+        $this->guasti = array_fill(0, 20, 503);
+
+        $this->artisan('cev:sync')->expectsOutputToContain('HTTP 503')->assertSuccessful();
+        $this->artisan('cev:sync')->assertSuccessful();
+        Exceptions::assertNothingReported();
+
+        $this->artisan('cev:sync')->assertFailed();
+        Exceptions::assertReportedCount(1);
+
+        // Il guasto continua: già segnalato, non si ripete a ogni giro.
+        $this->artisan('cev:sync')->assertSuccessful();
+        Exceptions::assertReportedCount(1);
+    }
+
+    #[Test]
+    public function un_giro_riuscito_azzera_il_conto_dei_guasti_del_portale(): void
+    {
+        Sleep::fake();
+        Exceptions::fake();
+        config()->set('services.cev.competition_id', 1948);
+        config()->set('services.cev.season_year', 2026);
+
+        $this->guasti = array_fill(0, 10, 503);
+        $this->artisan('cev:sync')->assertSuccessful();
+        $this->artisan('cev:sync')->assertSuccessful();
+
+        $this->artisan('cev:sync')->expectsOutputToContain('Pool D')->assertSuccessful();
+
+        $this->guasti = array_fill(0, 10, 503);
+        $this->artisan('cev:sync')->assertSuccessful();
+        $this->artisan('cev:sync')->assertSuccessful();
+        Exceptions::assertNothingReported();
+    }
+
+    #[Test]
     public function rifiuta_l_edizione_della_stagione_sbagliata(): void
     {
         // 1802 è la Champions 2025/26 ("Volley 2026"): dentro la stagione
