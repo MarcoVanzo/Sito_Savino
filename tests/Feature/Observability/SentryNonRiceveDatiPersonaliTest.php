@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Observability;
 
+use App\Support\FiltroDiSentry;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Route;
@@ -115,6 +116,39 @@ class SentryNonRiceveDatiPersonaliTest extends TestCase
         $this->assertStringNotContainsString('cliente@example.com', $tutto);
         $this->assertStringNotContainsString('hash-segreto', $tutto);
         $this->assertStringContainsString('insert into users (email, password) values (?, ?)', $tutto);
+    }
+
+    /** App Platform scrive l'IP del visitatore in `DO-Connecting-IP`, che l'SDK non conosce. */
+    #[Test]
+    public function un_errore_non_porta_l_ip_del_visitatore(): void
+    {
+        Route::get('/prova-sentry/ip', fn () => throw new RuntimeException('guasto'));
+
+        $this->get('/prova-sentry/ip', [
+            'DO-Connecting-IP' => '203.0.113.77',
+            'CF-Connecting-IP' => '203.0.113.77',
+            'X-Forwarded-For' => '203.0.113.77',
+            'User-Agent' => 'Browser di prova',
+        ])->assertStatus(500);
+
+        $evento = $this->unicoEvento();
+        $this->assertStringNotContainsString('203.0.113.77', $this->serializzato($evento));
+        $this->assertNull($evento->getUser()?->getIpAddress());
+        $this->assertStringContainsString('Browser di prova', $this->serializzato($evento));
+    }
+
+    #[Test]
+    public function una_transazione_non_porta_l_ip_del_visitatore(): void
+    {
+        $transazione = Event::createTransaction();
+        $transazione->setRequest([
+            'url' => 'https://savinodelbenevolley.it/shop',
+            'headers' => ['Do-Connecting-Ip' => ['203.0.113.77'], 'User-Agent' => ['Browser di prova']],
+        ]);
+
+        $richiesta = FiltroDiSentry::transazione($transazione)->getRequest();
+
+        $this->assertSame(['User-Agent' => ['Browser di prova']], $richiesta['headers']);
     }
 
     private function unicoEvento(): Event

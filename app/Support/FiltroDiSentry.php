@@ -18,7 +18,7 @@ use Throwable;
  * chiaro. L'informativa dichiara a Sentry solo indirizzo, browser e traccia
  * tecnica, quindi qui si toglie il resto:
  *
- * - il corpo, i cookie e le intestazioni che portano credenziali;
+ * - il corpo, i cookie e le intestazioni che portano credenziali o l'IP;
  * - token e firme dagli indirizzi (`IndirizziRiservati`): il reset della
  *   password porta token ed email, la conferma d'ordine il token che apre
  *   l'ordine;
@@ -29,6 +29,14 @@ use Throwable;
 final class FiltroDiSentry
 {
     private const INTESTAZIONI_RISERVATE = ['cookie', 'authorization', 'x-xsrf-token', 'x-csrf-token', 'php-auth-pw', 'proxy-authorization'];
+
+    /**
+     * L'IP del visitatore. `send_default_pii` spento copre solo
+     * `X-Forwarded-For` e `X-Real-IP`: App Platform lo scrive in
+     * `DO-Connecting-IP`, che fino al 20/12/2026 arrivava a Sentry, contro
+     * l'informativa («non riceve il tuo indirizzo IP»).
+     */
+    private const INTESTAZIONI_CON_L_IP = ['do-connecting-ip', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'cf-connecting-ipv6', 'cf-pseudo-ipv4', 'true-client-ip', 'x-client-ip', 'client-ip', 'x-cluster-client-ip', 'forwarded'];
 
     public static function evento(Event $evento, ?EventHint $suggerimento = null): Event
     {
@@ -112,7 +120,7 @@ final class FiltroDiSentry
             foreach ($richiesta['headers'] as $nome => $valore) {
                 $minuscolo = strtolower((string) $nome);
 
-                if (in_array($minuscolo, self::INTESTAZIONI_RISERVATE, true)) {
+                if (in_array($minuscolo, [...self::INTESTAZIONI_RISERVATE, ...self::INTESTAZIONI_CON_L_IP], true)) {
                     unset($richiesta['headers'][$nome]);
                 } elseif ($minuscolo === 'referer') {
                     $richiesta['headers'][$nome] = IndirizziRiservati::ripulisci(is_array($valore) ? (string) reset($valore) : (string) $valore);
