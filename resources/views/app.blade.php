@@ -29,7 +29,7 @@
              descrive la pagina vera anche senza SSR: titolo, descrizione e
              immagine di una notizia, di un prodotto, di un'atleta. --}}
         <meta name="description" content="{{ $metaDellaPagina['description'] ?? $metaSsr['description'] ?? __('site.default_description') }}" data-inertia="description">
-        <link rel="canonical" href="{{ url()->current() }}">
+        <link rel="canonical" href="{{ \App\Support\IndirizzoCanonico::perRichiesta(request()) }}">
         @php
             $cspNonce = \Illuminate\Support\Facades\Vite::cspNonce();
             $currentLocale = app()->getLocale();
@@ -46,11 +46,12 @@
                 if (is_array($lingueDellaPagina) && ! in_array($lingua, $lingueDellaPagina, true)) {
                     continue;
                 }
+                // Stessa forma del canonical: la pagina di un elenco resta.
                 $indirizzo = $lingua === $currentLocale
                     ? url()->current()
                     : \App\Support\IndirizziPerLingua::perRichiesta(request(), $lingua, false);
                 if ($indirizzo !== null) {
-                    $alternati[$lingua] = $indirizzo;
+                    $alternati[$lingua] = \App\Support\IndirizzoCanonico::conLaPagina($indirizzo, request());
                 }
             }
             $predefinita = \App\Support\IndirizziPerLingua::linguaPredefinita();
