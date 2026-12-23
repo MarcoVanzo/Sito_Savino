@@ -110,6 +110,11 @@
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
+        },
+        "audit": {
+            "ignore": {
+                "PKSA-fzw3-cjhk-3239": "openspout 4: DoS leggendo XLSX/ODS malevoli, qui non si importano fogli. Togliere quando Filament accetta openspout 5."
+            }
         }
     },
     "minimum-stability": "stable",
