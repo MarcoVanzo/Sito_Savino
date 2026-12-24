@@ -317,6 +317,40 @@ class LvfSyncServiceTest extends TestCase
     }
 
     #[Test]
+    public function il_risultato_di_una_gara_di_coppa_arriva_dalla_pagina_della_sua_competizione(): void
+    {
+        // Giocata, la gara esce dal calendario; la pagina risultati di partenza
+        // porta solo il campionato: i quarti di Coppa Italia del 23/12/2026
+        // restavano «in programma» senza risultato.
+        $this->travelTo('2026-12-24 09:00');
+        $risultati = fn (string $nome): string => (string) file_get_contents(base_path("tests/Fixtures/Lvf/{$nome}.html"));
+        Http::swap(new Factory);
+        Http::fake([
+            '*legavolleyfemminile.it/calendario*' => Http::response($this->matchHtml(747983, date: '27/12/2026')),
+            '*legavolleyfemminile.it/risultati*campionato=710343*' => Http::response($risultati('risultati-coppa-italia')),
+            '*legavolleyfemminile.it/risultati*campionato=*' => Http::response('<html><body></body></html>'),
+            '*legavolleyfemminile.it/risultati*' => Http::response($risultati('risultati-campionato-con-filtro')),
+            '*legavolleyfemminile.it/classifica*' => Http::response($this->standingsHtml([])),
+        ]);
+
+        LvfSyncService::make()->sync(2026);
+
+        $this->assertDatabaseHas('games', [
+            'lvf_match_id' => 748475,
+            'status' => GameStatus::Completed->value,
+            'home_score' => 2,
+            'away_score' => 3,
+            'competition_type' => CompetitionType::CoppaItalia->value,
+            'matchday' => null,
+            'phase' => 'Coppa Italia A1 · Quarti',
+            'location' => 'Pala Megabox - Pesaro',
+        ]);
+        $this->assertSame(4, Game::where('competition_type', CompetitionType::CoppaItalia)->count());
+        $this->assertSame(1, Game::where('status', GameStatus::Completed)
+            ->where('competition_type', CompetitionType::Championship)->count());
+    }
+
+    #[Test]
     public function una_gara_con_la_data_passata_non_viene_cancellata_dalla_potatura(): void
     {
         // L'anticipo Macerata-Savino del 14/10/2026 non stava più sul

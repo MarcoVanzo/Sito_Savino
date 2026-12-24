@@ -19,6 +19,8 @@ use DOMNode;
  */
 class LvfMatchParser
 {
+    private const VOCI_DEL_FILTRO = "//ul[@aria-labelledby='filtroCompetizione']//a";
+
     /**
      * @return list<LvfMatch>
      */
@@ -37,6 +39,26 @@ class LvfMatchParser
         }
 
         return $matches;
+    }
+
+    /**
+     * Le competizioni della pagina risultati diverse da quella mostrata, dal
+     * filtro «Competizione» (Coppa Italia, Supercoppa).
+     *
+     * @return list<int>
+     */
+    public function altreCompetizioni(string $html): array
+    {
+        $document = LvfDocument::fromHtml($html);
+        $trovate = [];
+
+        foreach ($document->xpath->query(self::VOCI_DEL_FILTRO."[not(contains(concat(' ', @class, ' '), ' active '))]/@href") ?: [] as $href) {
+            if (preg_match('/[?&]campionato=([1-9]\d*)/', $href->nodeValue ?? '', $m) === 1) {
+                $trovate[] = (int) $m[1];
+            }
+        }
+
+        return array_values(array_unique($trovate));
     }
 
     private function parseTable(LvfDocument $document, DOMNode $table): ?LvfMatch
@@ -140,15 +162,21 @@ class LvfMatchParser
 
         // La pagina risultati non ha la giornata nelle intestazioni: la scrive
         // nel titolo sopra le tabelle di quella giornata. Sul calendario il
-        // titolo e' la data e non risponde allo schema.
+        // titolo e' la data e non risponde allo schema. Nemmeno la competizione
+        // e' nelle intestazioni: e' la voce attiva del filtro, e senza una gara
+        // di Coppa Italia passerebbe per campionato.
         if ($result['matchday'] === null && $result['phase'] === null) {
+            $competizione = LvfDocument::text($document->primo(
+                self::VOCI_DEL_FILTRO."[contains(concat(' ', @class, ' '), ' active ')]"
+            ));
             $giornata = $this->giornataFaseECompetizione(
-                LvfDocument::text($document->primo('preceding::h3[1]', $table))
+                trim($competizione.' '.LvfDocument::text($document->primo('preceding::h3[1]', $table)))
             );
 
             if ($giornata !== null) {
                 $result['matchday'] = $giornata['matchday'];
                 $result['phase'] = $giornata['phase'];
+                $result['competition'] = $giornata['competition'];
             }
         }
 

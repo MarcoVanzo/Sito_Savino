@@ -196,6 +196,8 @@ parsa le pagine pubbliche di `legavolleyfemminile.it`. Codice in
 - Il calendario della Lega mostra solo le gare **da oggi in poi**: i risultati
   si leggono con `giornata=tutte` (senza, una giornata sola e anticipi o
   recuperi giocati sparivano). La potatura non cancella gare con data passata.
+  Quella pagina porta solo il campionato: Coppa Italia e Supercoppa si leggono
+  dalle loro, prese dal filtro «Competizione» (`altreCompetizioni`).
 - **Il lavoro manuale non si tocca**: le gare senza `lvf_match_id` non vengono
   mai modificate né cancellate.
 - `teams` contiene squadre interne (`is_internal = true`) e avversarie: una
