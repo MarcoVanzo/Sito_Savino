@@ -48,10 +48,19 @@ class LvfClient
      * completa), e il calendario solo le gare da oggi in poi: un anticipo o un
      * recupero appena giocato non stava su nessuna delle due pagine, e la
      * potatura lo cancellava (Macerata-Savino del 14/10/2026).
+     *
+     * Senza `campionato` la pagina porta solo il campionato: le coppe hanno
+     * ciascuna la sua (LvfMatchParser::altreCompetizioni).
      */
-    public function results(int $seasonYear): string
+    public function results(int $seasonYear, ?int $campionato = null): string
     {
-        return $this->get('/risultati/', ['stagione' => $seasonYear, 'giornata' => 'tutte']);
+        $query = ['stagione' => $seasonYear, 'giornata' => 'tutte'];
+
+        if ($campionato !== null) {
+            $query = ['serie' => 1, 'campionato' => $campionato] + $query;
+        }
+
+        return $this->get('/risultati/', $query);
     }
 
     public function standings(int $seasonYear): string

@@ -76,7 +76,7 @@ class LvfSyncService
         // identificativo dando la precedenza ai dati più completi.
         $matches = $this->mergeMatches(
             $this->matchParser->parse($this->client->calendar($seasonYear)),
-            $this->matchParser->parse($this->client->results($seasonYear)),
+            $this->gareDellePagineRisultati($seasonYear),
         );
 
         // Le pagine della Lega elencano A1 e A2 insieme: senza questo filtro il
@@ -113,6 +113,26 @@ class LvfSyncService
         $stats['teams_created'] = Team::count() - $teamsBefore;
 
         return $stats;
+    }
+
+    /**
+     * Risultati del campionato e delle coppe, che la Lega pubblica su pagine
+     * separate: letta solo la prima, una gara di coppa appena giocata usciva
+     * dal calendario e restava «in programma» (Supercoppa del 24/10/2026,
+     * quarti di Coppa Italia del 23/12/2026).
+     *
+     * @return list<LvfMatch>
+     */
+    private function gareDellePagineRisultati(int $seasonYear): array
+    {
+        $campionato = $this->client->results($seasonYear);
+        $gare = $this->matchParser->parse($campionato);
+
+        foreach ($this->matchParser->altreCompetizioni($campionato) as $competizione) {
+            array_push($gare, ...$this->matchParser->parse($this->client->results($seasonYear, $competizione)));
+        }
+
+        return $gare;
     }
 
     /**
