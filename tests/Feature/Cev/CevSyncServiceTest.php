@@ -363,12 +363,14 @@ class CevSyncServiceTest extends TestCase
     }
 
     #[Test]
-    public function il_portale_irraggiungibile_avvisa_solo_dal_terzo_giro_di_fila(): void
+    public function il_portale_irraggiungibile_avvisa_solo_alla_soglia_dei_giri_di_fila(): void
     {
         Sleep::fake();
         Exceptions::fake();
         config()->set('services.cev.competition_id', 1948);
         config()->set('services.cev.season_year', 2026);
+        // Soglia ridotta per il test: la predefinita è 12 (GuastiDelPortaleCevTest).
+        config()->set('services.cev.failure_alert_threshold', 3);
         $this->guasti = array_fill(0, 20, 503);
 
         $this->artisan('cev:sync')->expectsOutputToContain('HTTP 503')->assertSuccessful();
