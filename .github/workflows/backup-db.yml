@@ -56,8 +56,14 @@ jobs:
       # ---------------------------------------------------------------
       - name: Installa dipendenze
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq mysql-client gpg
+          # Il runner ha già client MySQL e gpg. Un install senza --no-upgrade
+          # aggiornava anche il mysql-server preinstallato, il cui postinst
+          # fallisce (#287): si installa solo quello che manca, senza upgrade.
+          if ! command -v mysql >/dev/null || ! command -v gpg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-upgrade mysql-client gpg
+          fi
+          mysql --version && gpg --version | head -1
 
       # ---------------------------------------------------------------
       # 2. Variabili di naming
