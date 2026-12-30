@@ -51,6 +51,15 @@ jobs:
       R2_CHIAVI_PRESENTI: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' }}
 
     steps:
+      # Solo lo script che aggiorna lo stato pubblico dei backup. Se non
+      # arriva, il backup va avanti lo stesso.
+      - name: Checkout dello script di stato
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/aggiorna-stato-backup.sh
+          sparse-checkout-cone-mode: false
+
       # ---------------------------------------------------------------
       # 1. Installazione dipendenze
       # ---------------------------------------------------------------
@@ -130,6 +139,7 @@ jobs:
       #    Fix #3: usa --passphrase-fd per evitare leak della passphrase
       # ---------------------------------------------------------------
       - name: Dump database, comprimi e cifra
+        id: dump
         env:
           DB_HOST: ${{ secrets.BACKUP_DB_HOST }}
           DB_PORT: ${{ secrets.BACKUP_DB_PORT }}
@@ -216,6 +226,7 @@ jobs:
       # 6. Verifica upload (fix #6: verifica in un singolo step robusto)
       # ---------------------------------------------------------------
       - name: Verifica presenza file su Spaces
+        id: verifica_spaces
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.DO_BACKUP_SPACES_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.DO_BACKUP_SPACES_SECRET }}
@@ -251,6 +262,7 @@ jobs:
       # l'account DigitalOcean non le ha, e viceversa.
       # ---------------------------------------------------------------
       - name: Copia immutabile su Cloudflare R2
+        id: copia_r2
         if: env.R2_ACCOUNT_ID != '' && env.R2_BUCKET != '' && env.R2_CHIAVI_PRESENTI == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -296,6 +308,103 @@ jobs:
           echo "⚠️ Nessuna copia fuori da DigitalOcean: i segreti R2_* non sono impostati."
           echo "   Il backup esiste in una sola copia, su un bucket dove un attaccante"
           echo "   con i permessi giusti può sovrascriverlo. Vedi BACKUP.md."
+
+      # ---------------------------------------------------------------
+      # 6-ter. Copia mensile (docs/STANDARD_BACKUP_LOG.md §4: 12 mensili)
+      #
+      # Il primo backup riuscito di ogni mese (di norma quello del giorno 1)
+      # si copia lato server sotto `db-mensili/AAAA-MM/`, sullo stesso bucket
+      # Spaces: nessun nuovo trasferimento, nessuna chiave nuova. Il prefisso
+      # NON comincia con `db/`, quindi non rientra nella scadenza a 90 giorni
+      # dei giornalieri, e nemmeno nell'elenco da cui verifica-restore.yml
+      # prende "l'ultimo backup". Se il giorno 1 fallisce, ci prova il giorno
+      # dopo: conta che nel prefisso del mese manchi ancora un dump.
+      #
+      # Niente pulizia dei mensili oltre i 12 da qui: la bucket policy nega
+      # DeleteObject a ogni chiave, ed è giusto così. La scadenza a 400 giorni
+      # è la regola `db-mensili-retention-400days` di setup-backup-space.sh
+      # (BACKUP.md, "Conservazione"). Oltre 14 mesi presenti, un avviso.
+      #
+      # Solo su Spaces (account DigitalOcean della società, 250 GB inclusi):
+      # R2 è già oltre la quota gratuita (BACKUP.md, "Costi").
+      # ---------------------------------------------------------------
+      - name: Copia mensile su Spaces (primo backup del mese)
+        id: mensile
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DO_BACKUP_SPACES_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DO_BACKUP_SPACES_SECRET }}
+          AWS_DEFAULT_REGION: ${{ env.SPACES_REGION }}
+          S3_PATH: ${{ steps.naming.outputs.s3_path }}
+          FILENAME: ${{ steps.naming.outputs.filename }}
+        run: |
+          set -euo pipefail
+
+          MESE=$(date -u +"%Y-%m")
+          PREFISSO="db-mensili/${MESE}/"
+
+          # `aws s3 ls` esce con 1 su un prefisso vuoto: il primo giorno del
+          # mese è il caso normale, non un errore.
+          elenca() {
+            aws s3 ls "s3://${BUCKET_NAME}/$1" --endpoint-url "${SPACES_ENDPOINT}" || true
+          }
+
+          PRESENTI=$(elenca "$PREFISSO" | grep -c '\.sql\.gz\.gpg$' || true)
+
+          if [ "$PRESENTI" -eq 0 ]; then
+            for SUFFISSO in "" ".sha256"; do
+              aws s3api copy-object \
+                --bucket "${BUCKET_NAME}" \
+                --copy-source "${BUCKET_NAME}/${S3_PATH}${SUFFISSO}" \
+                --key "${PREFISSO}${FILENAME}${SUFFISSO}" \
+                --endpoint-url "${SPACES_ENDPOINT}" > /dev/null
+            done
+            echo "📅 Copia mensile ${MESE} creata dal backup di oggi."
+          else
+            echo "📅 Copia mensile ${MESE} già presente."
+          fi
+
+          # Rilettura: il mensile del mese c'è e non è vuoto.
+          DIMENSIONE=$(elenca "$PREFISSO" | awk '/\.sql\.gz\.gpg$/ {print $3; exit}')
+          if [ -z "$DIMENSIONE" ] || [ "$DIMENSIONE" -lt 500 ]; then
+            echo "❌ Copia mensile ${MESE} assente o troppo piccola (size: ${DIMENSIONE:-0})"
+            exit 1
+          fi
+          echo "✅ Copia mensile ${MESE} verificata (${DIMENSIONE} bytes)."
+          echo "mese=${MESE}" >> "$GITHUB_OUTPUT"
+
+          MESI=$(elenca "db-mensili/" | grep -c ' PRE ' || true)
+          echo "🗂️ Mesi conservati: ${MESI}"
+          # Con la scadenza a 400 giorni ne restano 13 o 14 (12 mensili più
+          # quello in corso, più uno che scade entro pochi giorni).
+          if [ "$MESI" -gt 14 ]; then
+            echo "::warning::${MESI} mensili su Spaces: la scadenza a 400 giorni di db-mensili/ non è attiva (BACKUP.md, Conservazione)."
+          fi
+
+      # ---------------------------------------------------------------
+      # 6-quater. Stato pubblico (/api/stato-backup, STANDARD §5)
+      #     Anche su errore: registra le copie rilette, quelle mancanti
+      #     fanno invecchiare lo stato fino al rosso (§6).
+      # ---------------------------------------------------------------
+      - name: Aggiorna lo stato pubblico dei backup
+        if: always()
+        continue-on-error: true
+        env:
+          STATO_BACKUP_TOKEN: ${{ secrets.STATO_BACKUP_TOKEN }}
+          URL_SITO: ${{ vars.URL_SITO || 'https://seashell-app-47mmf.ondigitalocean.app' }}
+          SPACES_OK: ${{ steps.verifica_spaces.outcome == 'success' }}
+          R2_OK: ${{ steps.copia_r2.outcome == 'success' }}
+          DIMENSIONE: ${{ steps.dump.outputs.file_size }}
+          MESE: ${{ steps.mensile.outputs.mese }}
+        run: |
+          set -euo pipefail
+          CORPO=$(jq -cn \
+            --argjson spaces "$SPACES_OK" --argjson r2 "$R2_OK" \
+            --arg dimensione "$DIMENSIONE" --arg mese "$MESE" \
+            '{evento: "backup-db",
+              destinazioni: ([if $spaces then "spaces" else empty end, if $r2 then "r2" else empty end]),
+              dimensione: (if $dimensione == "" then null else ($dimensione | tonumber) end),
+              mensile: (if $mese == "" then null else $mese end)}')
+          ./scripts/aggiorna-stato-backup.sh "$CORPO"
 
       # ---------------------------------------------------------------
       # 7. Cleanup

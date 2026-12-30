@@ -42,6 +42,15 @@ jobs:
       issues: write
 
     steps:
+      # Solo lo script che aggiorna lo stato pubblico dei backup. Se non
+      # arriva, il backup va avanti lo stesso.
+      - name: Checkout dello script di stato
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/aggiorna-stato-backup.sh
+          sparse-checkout-cone-mode: false
+
       # ---------------------------------------------------------------
       # 1. Installazione rclone
       # ---------------------------------------------------------------
@@ -117,6 +126,7 @@ jobs:
       #    Fix #7: aggiunto --checksum per verifica integrità
       # ---------------------------------------------------------------
       - name: Copia media su bucket di backup
+        id: copia_spaces
         if: steps.pre_sync.outputs.skip_sync != 'true'
         run: |
           echo "🔄 Avvio copia incrementale media..."
@@ -240,6 +250,15 @@ jobs:
 
           echo "✅ Manifest e log caricati."
 
+      # Stato pubblico (/api/stato-backup): la copia su Spaces è finita.
+      - name: Aggiorna lo stato pubblico dei backup
+        if: steps.copia_spaces.outcome == 'success'
+        continue-on-error: true
+        env:
+          STATO_BACKUP_TOKEN: ${{ secrets.STATO_BACKUP_TOKEN }}
+          URL_SITO: ${{ vars.URL_SITO || 'https://seashell-app-47mmf.ondigitalocean.app' }}
+        run: ./scripts/aggiorna-stato-backup.sh '{"evento":"backup-media","destinazioni":["spaces"]}'
+
       # ---------------------------------------------------------------
       # 7. Cleanup
       # ---------------------------------------------------------------
@@ -312,6 +331,15 @@ jobs:
       R2_CHIAVI_PRESENTI: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' }}
 
     steps:
+      # Solo lo script che aggiorna lo stato pubblico dei backup. Se non
+      # arriva, il backup va avanti lo stesso.
+      - name: Checkout dello script di stato
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/aggiorna-stato-backup.sh
+          sparse-checkout-cone-mode: false
+
       - name: Installa rclone
         if: env.R2_ACCOUNT_ID != '' && env.R2_BUCKET != '' && env.R2_CHIAVI_PRESENTI == 'true'
         run: |
@@ -387,6 +415,15 @@ jobs:
           echo "⚠️ Nessuna copia dei media fuori da DigitalOcean: i segreti R2_* non sono impostati."
           echo "   Le foto esistono in una sola copia, su un bucket dove un attaccante con i"
           echo "   permessi giusti può sovrascriverle. Vedi BACKUP.md."
+
+      # Stato pubblico (/api/stato-backup): la copia su R2 è finita.
+      - name: Aggiorna lo stato pubblico dei backup
+        if: steps.copia.outcome == 'success'
+        continue-on-error: true
+        env:
+          STATO_BACKUP_TOKEN: ${{ secrets.STATO_BACKUP_TOKEN }}
+          URL_SITO: ${{ vars.URL_SITO || 'https://seashell-app-47mmf.ondigitalocean.app' }}
+        run: ./scripts/aggiorna-stato-backup.sh '{"evento":"backup-media","destinazioni":["r2"]}'
 
       - name: Cleanup
         if: always()

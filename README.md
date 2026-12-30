@@ -2,6 +2,12 @@
 
 Sito web ufficiale della **Savino Del Bene Volley Scandicci**, squadra di Serie A1 femminile.
 
+[![Backup Database](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-db.yml/badge.svg)](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-db.yml)
+[![Backup Media](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-media.yml/badge.svg)](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-media.yml)
+[![Verifica Restore](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/verifica-restore.yml/badge.svg)](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/verifica-restore.yml)
+
+Stato dei backup in JSON (solo date ed esiti): `/api/stato-backup` ([BACKUP.md](BACKUP.md#stato-leggibile-da-fuori)).
+
 ## Tech Stack
 
 | Componente | Tecnologia |
@@ -122,7 +128,7 @@ L'elenco completo e i valori sono in `.do/app.yaml`; dettagli in
 | [`docs/INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md) | Architettura DigitalOcean: componenti, env, build/deploy, costi |
 | [`docs/BRAND_GUIDELINES.md`](docs/BRAND_GUIDELINES.md) | Linee guida brand: palette colori, varianti logo, regole di utilizzo LVF/SDB |
 | [`docs/DB_READONLY_SETUP.md`](docs/DB_READONLY_SETUP.md) | Setup utente MySQL read-only per query e connettore MCP |
-| [`BACKUP.md`](BACKUP.md) | Architettura backup: MySQL dump + media sync su DigitalOcean Spaces |
+| [`BACKUP.md`](BACKUP.md) | Backup: dump cifrato su Spaces e R2, mensili, media, verifica del restore, stato e conformità allo standard |
 | [`AUDIT_COMPARATIVO.md`](AUDIT_COMPARATIVO.md) | Confronto strutturale con il sito legacy e checklist di migrazione |
 
 ## Licenza

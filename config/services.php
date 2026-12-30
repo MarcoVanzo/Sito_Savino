@@ -41,6 +41,14 @@ return [
         'email' => env('AVVISI_EMAIL'),
     ],
 
+    // Lo stato dei backup (StatoDeiBackupController): i workflow lo aggiornano
+    // con il token del secret `STATO_BACKUP_TOKEN`; qui ne sta solo lo sha256
+    // in esadecimale, che non è un segreto. Vuoto, ogni aggiornamento è
+    // rifiutato e lo stato resta rosso per dati mancanti.
+    'stato_backup' => [
+        'token_sha256' => env('STATO_BACKUP_TOKEN_SHA256'),
+    ],
+
     // Il sale dell'impronta dell'IP nel registro dei consensi ai cookie
     // (ConsensoCookie::improntaDi). Segreto suo e non `APP_KEY`: la chiave
     // dell'applicazione è stata esposta e va ruotata, e ruotarla non deve

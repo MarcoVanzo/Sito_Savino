@@ -3,6 +3,7 @@
 use App\Http\Controllers\DirettaController;
 use App\Http\Controllers\SentryTunnelController;
 use App\Http\Controllers\Shop\AuctionController;
+use App\Http\Controllers\StatoDeiBackupController;
 use App\Http\Controllers\Webhooks\PayPalWebhookController;
 use App\Http\Controllers\Webhooks\ResendWebhookController;
 use App\Http\Controllers\Webhooks\StripeWebhookController;
@@ -39,6 +40,24 @@ Route::prefix('webhooks')->middleware('throttle:60,1,webhooks')->group(function 
 Route::post('/diagnostica', SentryTunnelController::class)
     ->middleware('throttle:diagnostica')
     ->name('diagnostica');
+
+/*
+|--------------------------------------------------------------------------
+| API Routes — Stato dei backup
+|--------------------------------------------------------------------------
+| Lettura pubblica (solo date ed esiti, docs/STANDARD_BACKUP_LOG.md §5) e
+| aggiornamento dai workflow di backup con il token STATO_BACKUP_TOKEN
+| (StatoDeiBackupController). Sotto `api/`: niente CSRF, niente cache
+| pubblica, niente redirect sul dominio.
+*/
+
+Route::get('/stato-backup', [StatoDeiBackupController::class, 'mostra'])
+    ->middleware('throttle:60,1,api.stato-backup')
+    ->name('api.stato-backup');
+
+Route::post('/stato-backup', [StatoDeiBackupController::class, 'registra'])
+    ->middleware('throttle:30,1,api.stato-backup.registra')
+    ->name('api.stato-backup.registra');
 
 /*
 |--------------------------------------------------------------------------
