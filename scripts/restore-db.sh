@@ -6,7 +6,7 @@
 # ⚠️ ATTENZIONE: Questo script sovrascrive il database target!
 #
 # Prerequisiti:
-#   - AWS CLI configurato con profilo 'do-admin'
+#   - AWS CLI configurato con profilo 'savino-backups' (chiave limitata al bucket)
 #   - mysql client installato
 #   - GPG installato
 #   - Passphrase GPG nota
@@ -23,7 +23,7 @@ set -euo pipefail
 BUCKET_NAME="sito-savino-backups"
 REGION="fra1"
 ENDPOINT="https://${REGION}.digitaloceanspaces.com"
-AWS_PROFILE="${AWS_PROFILE:-do-admin}"
+AWS_PROFILE="${AWS_PROFILE:-savino-backups}"
 WORK_DIR=$(mktemp -d)
 
 # Colori

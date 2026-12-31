@@ -4,7 +4,7 @@
 # Verifica l'integrità dell'ultimo backup database su DO Spaces
 #
 # Prerequisiti:
-#   - AWS CLI configurato con profilo 'do-admin' o 'do-backup'
+#   - AWS CLI configurato con profilo 'savino-backups' (chiave limitata al bucket)
 #   - GPG installato
 #   - Passphrase GPG nota
 #
@@ -19,7 +19,7 @@ set -euo pipefail
 BUCKET_NAME="sito-savino-backups"
 REGION="fra1"
 ENDPOINT="https://${REGION}.digitaloceanspaces.com"
-AWS_PROFILE="${AWS_PROFILE:-do-admin}"
+AWS_PROFILE="${AWS_PROFILE:-savino-backups}"
 WORK_DIR=$(mktemp -d)
 
 # Colori

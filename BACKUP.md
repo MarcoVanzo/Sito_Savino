@@ -38,7 +38,7 @@ conformità è in fondo ([Conformità allo standard](#conformità-allo-standard)
 │  │             │     │   sito-savino-backups               │ │
 │  │  MySQL DB   │────▶│                                    │ │
 │  │  (managed)  │ GPG │   🔒 Versioning ON                 │ │
-│  │             │     │   🛡️ Bucket Policy: No Delete       │ │
+│  │             │     │   🔑 Chiave limitata al bucket      │ │
 │  │  DO Spaces  │────▶│   ♻️ Lifecycle: 90gg DB, 30gg Media │ │
 │  │  (media)    │copy │                                    │ │
 │  └─────────────┘     │   📁 db/YYYY/MM/backup-*.gpg       │ │
@@ -172,6 +172,8 @@ Questo script:
 2. Clicca **Generate New Key**
 3. Nome: `backup-writer-limitata`, accesso **Limited** al solo bucket `sito-savino-backups` (Read/Write/Delete)
 4. Salva Access Key e Secret nei secret del repo e nel password manager
+5. Per gli script manuali (`verify-backup.sh`, `restore-db.sh`) mettila anche nel
+   profilo aws locale: `aws configure --profile savino-backups` (region `fra1`)
 
 > ⚠️ Questa key è usata da GitHub Actions. Se compromessa può cancellare e sovrascrivere su Spaces, ma solo in questo bucket: la copia su R2 resta bloccata dal lock.
 
@@ -241,7 +243,7 @@ mano con il nuovo utente e far girare `verifica-restore.yml` sul dump prodotto.
 2. Abilita **Two-Factor Authentication**
 3. Usa un'app authenticator (non SMS)
 
-Questo protegge la Bucket Policy e il bucket stesso dall'accesso non autorizzato al pannello DO.
+Questo protegge le chiavi e il bucket stesso dall'accesso non autorizzato al pannello DO.
 
 ### Step 8 — Genera la passphrase GPG
 
@@ -401,7 +403,7 @@ Lo script chiede interattivamente:
 
 ```bash
 # 1. Scarica il backup
-aws --profile do-admin --endpoint-url https://fra1.digitaloceanspaces.com \
+aws --profile savino-backups --endpoint-url https://fra1.digitaloceanspaces.com \
     s3 cp s3://sito-savino-backups/db/2026/06/backup-2026-06-15T030000Z.sql.gz.gpg .
 
 # 2. Decifra
@@ -569,7 +571,12 @@ scadenza del lock: è voluto.
 
 ### Ho perso la passphrase GPG
 
-⚠️ **I backup del DB cifrati con quella passphrase sono irrecuperabili.** Per i backup futuri:
+Sta nel password manager e nel secret `BACKUP_GPG_PASSPHRASE` di GitHub. Il secret
+non si può rileggere, ma un workflow può usarlo: finché c'è, i backup si aprono
+ancora. **Non sovrascriverlo.**
+
+⚠️ Se è persa in entrambi i posti, **i backup del DB cifrati con quella passphrase
+sono irrecuperabili.** Per i backup futuri:
 1. Genera una nuova passphrase
 2. Aggiorna il secret `BACKUP_GPG_PASSPHRASE` su GitHub
 3. Salvala in un posto sicuro
@@ -594,7 +601,7 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 | # | Requisito | Stato | Prova |
 |---|---|---|---|
 | 1 | 3 copie, 2 fornitori, 1 immutabile | ✅ DB: Spaces (DigitalOcean) + R2 (Cloudflare, bucket lock `retention-db` 90 gg) + backup gestito del cluster (7 gg). Media: produzione + Spaces + R2 (lock `retention-media` 30 gg). ⚠️ Intestatario dell'account R2 non documentato: **da decidere con il cliente / Marco** | Run 52667703431 (30/12): head-object riletto su Spaces e su R2, 16.480.625 B. Lock provato il 18/09 e l'1/10 (sopra e docs/INFRASTRUCTURE.md §9) |
-| 2 | Chiave dedicata, ruotabile, ≥2 copie fuori server | ⚠️ Dedicata: sì, passphrase GPG simmetrica `BACKUP_GPG_PASSPHRASE`, separata da `APP_KEY` (cifrata in `.do/app.yaml`, nessun codice le collega). Rotazione con versione nel nome (`k1`, `k2`): no. Seconda copia fuori da GitHub (password manager o PDF consegnato alla società): non verificata. `docs/INVENTARIO_CHIAVI.md`: assente. Non in perimetro (sito del cliente) | `backup-db.yml` passo «Dump…», `verifica-restore.yml` passo «Decifra»; secret aggiornato l'ultima volta il 27/06/2026 |
+| 2 | Chiave dedicata, ruotabile, ≥2 copie fuori server | ⚠️ Dedicata: sì, passphrase GPG simmetrica `BACKUP_GPG_PASSPHRASE`, separata da `APP_KEY` (cifrata in `.do/app.yaml`, nessun codice le collega). Rotazione con versione nel nome (`k1`, `k2`): no. Seconda copia fuori da GitHub (password manager o PDF consegnato alla società): ✅ nel password manager dal 31/12/2026, provata aprendo il dump del giorno; la copia consegnata alla società resta da fare. `docs/INVENTARIO_CHIAVI.md`: assente. Non in perimetro (sito del cliente) | `backup-db.yml` passo «Dump…», `verifica-restore.yml` passo «Decifra»; secret aggiornato l'ultima volta il 27/06/2026 |
 | 3 | Prova di ripristino settimanale con confronto righe | ⚠️ Settimanale (lunedì) da **entrambe** le copie cloud, con checksum, decifratura e ripristino in un MySQL usa e getta: sì. Confronto delle righe per tabella con un conteggio salvato al dump (`*.counts.json`): no, i controlli sono a soglia (≥ 40 tabelle, tabelle chiave presenti e non vuote). Non in perimetro (sito del cliente) | Run 52302461664 (28/12, dopo #308): 79 tabelle, pages 40, players 55, site_settings 102, menu_items 74, su Spaces e su R2 |
 | 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg con la regola lifecycle da applicare a mano. ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili **non hanno lock** né protezione dalla cancellazione su Spaces (chiave limitata al bucket, senza policy, dal 31/12/2026): metterli su R2 costerebbe e l'account non è documentato | [Conservazione e lock](#conservazione-e-lock) |
 | 5 | Stato leggibile senza dati personali | ✅ `GET /api/stato-backup`, schema del §5, solo date, esiti e dimensioni (si riempie dopo i passi manuali sul token) | `StatoDeiBackupLeggibileDaFuoriTest` (13 test, fra cui «non dice bucket, host né file») |
@@ -607,7 +614,7 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 | Destinazione | Prefisso | Conservazione | Protezione | Rispetto allo standard |
 |---|---|---|---|---|
 | Spaces `sito-savino-backups` | `db/` | 90 gg (lifecycle `Expiration`) | nessuno (chiave limitata al bucket; versioning) | giornalieri ≥ 30: ok |
-| Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, applicata il 31/12/2026) | nessuno | 12 mensili: ok; senza lock |
+| Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, applicata il 31/12/2026) | nessuno, e nessuna copia su R2 | 12 mensili: ok; senza lock |
 | Spaces `sito-savino-backups` | `media/` | cumulativo; versioni sovrascritte 30 gg, manifest 90 gg | nessuno | — |
 | R2 `sito-savino-backup-offsite` | `db/` | lifecycle 100 gg | lock `retention-db` 90 gg | lock più lungo dei 30 consigliati: resta così (non si accorcia) |
 | R2 `sito-savino-backup-offsite` | `media/` | senza scadenza | lock `retention-media` 30 gg | ok |
@@ -626,7 +633,7 @@ nessun costo finché l'account resta sotto i 250 GB.
 
 | Nome | Dove | A cosa serve | Se si perde |
 |---|---|---|---|
-| `BACKUP_GPG_PASSPHRASE` | secret del repository GitHub (+ copia della società, non verificata) | cifra e decifra i dump | i dump cifrati con lei sono irrecuperabili |
+| `BACKUP_GPG_PASSPHRASE` | secret del repository GitHub + password manager (verificata il 31/12/2026); copia della società da fare | cifra e decifra i dump | i dump cifrati con lei sono irrecuperabili |
 | `DO_BACKUP_SPACES_KEY` / `DO_BACKUP_SPACES_SECRET` | secret GitHub (chiave Spaces `backup-writer-limitata`, solo questo bucket) + password manager | scrive e legge `sito-savino-backups` | si rigenera dal pannello DO |
 | `DO_PROD_SPACES_KEY` / `DO_PROD_SPACES_SECRET` | secret GitHub | legge i media di produzione | si rigenera dal pannello DO |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | secret GitHub | copia e verifica su R2 | token da rigenerare sull'account Cloudflare |
