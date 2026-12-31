@@ -91,6 +91,8 @@ jobs:
           secret_access_key = ${DO_BK_SECRET}
           endpoint = ${BACKUP_ENDPOINT}
           acl = private
+          # Chiave Spaces limitata al bucket: senza, rclone prova a creare/verificare il bucket → 403
+          no_check_bucket = true
           EOF
 
           # Fix #4: rimuovi indentazione residua da YAML
