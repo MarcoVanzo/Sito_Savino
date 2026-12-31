@@ -249,12 +249,11 @@ jobs:
       # ---------------------------------------------------------------
       # 6-bis. Copia fuori da DigitalOcean, su un bucket che non si riscrive
       #
-      # Su Spaces la protezione è una bucket policy che vieta le cancellazioni:
-      # tiene contro l'errore e contro chi ha una chiave qualunque, ma non
-      # contro chi ha una chiave con permessi di gestione — può riscrivere la
-      # policy, e comunque `PutObject` resta permesso, quindi un backup si può
-      # sovrascrivere con spazzatura. DO Spaces non offre niente di meglio: né
-      # Object Lock né versioning.
+      # Su Spaces non c'è protezione dalla cancellazione: dal 31/12/2026 la
+      # chiave dei workflow è limitata a questo bucket, e DigitalOcean non
+      # ammette chiavi limitate su un bucket con policy, quindi il Deny Delete
+      # è stato tolto. Chi ha la chiave può cancellare o sovrascrivere un
+      # backup su Spaces. DO Spaces non offre Object Lock.
       #
       # Su R2 il bucket porta una *bucket lock rule* che impedisce cancellazione
       # e sovrascrittura per la durata della retention, indipendentemente dalle
@@ -320,8 +319,7 @@ jobs:
       # prende "l'ultimo backup". Se il giorno 1 fallisce, ci prova il giorno
       # dopo: conta che nel prefisso del mese manchi ancora un dump.
       #
-      # Niente pulizia dei mensili oltre i 12 da qui: la bucket policy nega
-      # DeleteObject a ogni chiave, ed è giusto così. La scadenza a 400 giorni
+      # Niente pulizia dei mensili oltre i 12 da qui. La scadenza a 400 giorni
       # è la regola `db-mensili-retention-400days` di setup-backup-space.sh
       # (BACKUP.md, "Conservazione"). Oltre 14 mesi presenti, un avviso.
       #
