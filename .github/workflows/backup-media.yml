@@ -100,7 +100,7 @@ jobs:
 
           # Verifica che i remote funzionino
           rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-prod OK" || { echo "❌ Remote do-prod fallito"; exit 1; }
-          rclone lsd do-backup: > /dev/null 2>&1 && echo "✅ Remote do-backup OK" || { echo "❌ Remote do-backup fallito"; exit 1; }
+          rclone lsd "do-backup:${BACKUP_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-backup OK" || { echo "❌ Remote do-backup fallito"; exit 1; }
 
       # ---------------------------------------------------------------
       # 3. Conta file sorgente (pre-sync)
