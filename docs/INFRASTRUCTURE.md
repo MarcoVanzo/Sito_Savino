@@ -1,7 +1,7 @@
 # Documentazione Tecnica Infrastruttura — Savino Del Bene Volley
 
-> Ultimo aggiornamento: 4 ottobre 2026
-> Versione: 3.2
+> Ultimo aggiornamento: 1 gennaio 2027
+> Versione: 3.3
 >
 Questo documento descrive come è costruita e come funziona l'infrastruttura che
 serve il sito **savinodelbenevolley.it**, il suo pannello di gestione (CMS), lo
@@ -11,7 +11,7 @@ il dominio è passato dal vecchio sito WordPress a questa piattaforma
 (procedura in `docs/GO_LIVE.md`). La versione 3.1 (3 ottobre) aggiunge la
 rotazione delle chiavi (ActiveCampaign, token DigitalOcean, chiavi Spaces) e la
 gestione delle foto caricate dal pannello (§3.5). La 3.2 (4 ottobre) aggiunge gli account
-della società (§10).
+della società (§10). La 3.3 (1 gennaio 2027) aggiorna la chiave dei backup (§9).
 
 <!-- La versione stampabile docs/INFRASTRUCTURE.html si rigenera da questo file con
 python3 scripts/genera-infrastructure-html.py: non si modifica a mano. -->
@@ -821,8 +821,7 @@ casa.
 | Codice sorgente | ✅ Git | Ad ogni push | GitHub |
 | Droplet CompreFace | ✅ Backup DigitalOcean | Giornaliero, conservati 7 giorni (attivati il 23/09/2026, ~$7,20/mese) | Immagine intera del droplet. È l'unica copia della face collection, cioè degli esempi appresi: le foto di addestramento non vengono conservate (`CLAUDE.md` §12-ter), e senza backup un droplet perso significherebbe riaddestrare da capo |
 
-Il bucket di backup ha una policy che nega la cancellazione ma non la
-sovrascrittura. La copia su R2 sta fuori dal perimetro dell'account DigitalOcean
+Sul bucket di backup la chiave dei workflow può scrivere e cancellare. La copia su R2 sta fuori dal perimetro dell'account DigitalOcean
 e viene scritta a ogni giro (il 1/10 verificata la copia del dump), ed è
 **immutabile**: il bucket `sito-savino-backup-offsite` ha le regole di lock
 `retention-db` (`db/`, 90 giorni) e `retention-media` (`media/`, 30 giorni),
@@ -832,13 +831,14 @@ sovrascrittura risponde 409 «The object is locked by the bucket policy» e la
 cancellazione non toglie il file. Dettagli, setup e restore in
 [`BACKUP.md`](../BACKUP.md).
 
-La chiave dei workflow di backup (`backup-writer`) ha accesso completo
-all'account Spaces: DigitalOcean non ammette chiavi limitate su un bucket con
-policy. Chi la ottenesse potrebbe sovrascrivere i backup su Spaces e riscrivere
-la policy, e il versioning di quel bucket non è verificato. È una scelta
-consapevole (3/10/2026): la chiave sta solo nei secret di GitHub, il sito usa
-una chiave limitata al proprio bucket e le copie su R2, bloccate, restano fuori
-dalla sua portata.
+La chiave dei workflow di backup (`backup-writer-limitata`, dal 31/12/2026) vede
+solo il bucket dei backup: chi la ottenesse non arriverebbe alle foto di
+produzione. Sostituisce `backup-writer`, che aveva accesso a tutti i bucket ed è
+stata eliminata. In cambio è stata tolta la policy che vietava le cancellazioni
+su Spaces, perché DigitalOcean non ammette chiavi limitate su un bucket con
+policy: chi avesse la chiave potrebbe cancellare i backup lì, non le copie su R2,
+che sono bloccate. Le copie mensili del database stanno solo su Spaces e non
+hanno questa protezione.
 
 ### Sicurezza
 
@@ -853,7 +853,7 @@ dalla sua portata.
 | Sessioni cifrate | ✅ `SESSION_ENCRYPT` attivo |
 | Cookie sicuri | ✅ `SESSION_SECURE_COOKIE` attivo |
 | Debug disattivato | ✅ `APP_DEBUG=false` |
-| Segreti nelle variabili d'ambiente | ✅ Tutti i segreti sono cifrati (`EV[1:…]`) in `.do/app.yaml`; in chiaro restano solo identificativi pubblici (DSN di Sentry, chiave pubblicabile di Stripe, client id e webhook id di PayPal). ⚠️ Nella cronologia del repository pubblico sono rimasti valori in chiaro: la `APP_KEY` è stata ruotata il 27/09/2026, la chiave di ActiveCampaign il 02/10/2026, e la chiave Spaces di allora non esiste più. Chiavi Spaces al 03/10/2026: quella dell'app (lettura e scrittura sul solo bucket del sito), una in sola lettura per le verifiche e `backup-writer` per i backup. Token API di DigitalOcean rinnovati il 03/10/2026, ciascuno coi soli permessi che gli servono. Il repository resta pubblico per scelta (03/10/2026): nella sua cronologia non restano segreti validi, e da privato perderebbe i minuti illimitati di GitHub Actions e SonarCloud gratuito |
+| Segreti nelle variabili d'ambiente | ✅ Tutti i segreti sono cifrati (`EV[1:…]`) in `.do/app.yaml`; in chiaro restano solo identificativi pubblici (DSN di Sentry, chiave pubblicabile di Stripe, client id e webhook id di PayPal). ⚠️ Nella cronologia del repository pubblico sono rimasti valori in chiaro: la `APP_KEY` è stata ruotata il 27/09/2026, la chiave di ActiveCampaign il 02/10/2026, e la chiave Spaces di allora non esiste più. Chiavi Spaces al 03/10/2026: quella dell'app (lettura e scrittura sul solo bucket del sito), una in sola lettura per le verifiche e quella dei backup, dal 31/12/2026 limitata al bucket dei backup (§9). Token API di DigitalOcean rinnovati il 03/10/2026, ciascuno coi soli permessi che gli servono. Il repository resta pubblico per scelta (03/10/2026): nella sua cronologia non restano segreti validi, e da privato perderebbe i minuti illimitati di GitHub Actions e SonarCloud gratuito |
 | Error tracking | ✅ Sentry attivo dal 25/09/2026 (server ed errori JavaScript). Log a livello `warning` dal 03/10/2026 |
 | Trust proxies | ✅ Configurato per App Platform |
 | Health check | ✅ `/up` verifica database e cache; segnala (senza far fallire) uno scheduler fermo |

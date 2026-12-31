@@ -80,46 +80,23 @@ else
     error "Versioning non abilitato correttamente. Stato: $VERSIONING"
 fi
 
-# --- Step 3: Applicazione Bucket Policy (Deny Delete) ---
-info "Step 3/4 — Applicazione Bucket Policy (Deny Delete)..."
+# --- Step 3: Nessuna bucket policy ---
+info "Step 3/4 — Controllo che il bucket non abbia una policy..."
 
-# Solo il Deny. Fino al 26/09/2026 c'era anche uno statement Allow con
-# `Principal: "*"` su PutObject/GetObject/ListBucket: in una bucket policy
-# "chiunque" vuol dire anche chi non firma la richiesta, quindi il bucket dei
-# backup era leggibile ed elencabile — e scrivibile — senza chiavi. I dump sono
-# cifrati, ma chiunque poteva scaricarli e caricarci sopra spazzatura. L'accesso
-# legittimo passa dalle chiavi di Spaces (backup-writer per i workflow,
-# do-admin per il setup), che hanno i loro permessi e non hanno bisogno di un
-# Allow nella policy. Il Deny resta per tutti, chiavi comprese.
-# Verifica dopo il rilancio (BACKUP.md): un PUT non firmato deve dare 403.
-POLICY=$(cat <<EOF
-{
-    "Version": "2012-10-17",
-    "Statement": [
-        {
-            "Sid": "DenyDeleteObjects",
-            "Effect": "Deny",
-            "Principal": "*",
-            "Action": [
-                "s3:DeleteObject",
-                "s3:DeleteObjectVersion",
-                "s3:DeleteBucket"
-            ],
-            "Resource": [
-                "arn:aws:s3:::${BUCKET_NAME}",
-                "arn:aws:s3:::${BUCKET_NAME}/*"
-            ]
-        }
-    ]
-}
-EOF
-)
-
-echo "$POLICY" | aws_cmd s3api put-bucket-policy \
-    --bucket "$BUCKET_NAME" \
-    --policy file:///dev/stdin
-
-ok "Bucket Policy applicata: DeleteObject e DeleteBucket negati per tutti, nessun accesso anonimo."
+# Fino al 31/12/2026 qui si applicava una policy «Deny Delete». È stata tolta:
+# DigitalOcean rifiuta le chiavi limitate sui bucket con una policy («Only 'All
+# Permissions' access keys support buckets with S3 bucket policies»), quindi i
+# workflow dovevano usare una chiave con accesso a tutti i bucket, foto di
+# produzione comprese. Ora usano `backup-writer-limitata`, che vede solo questo
+# bucket. Chi ha quella chiave può cancellare i backup su Spaces: la copia che
+# non si cancella è quella su R2 (BACKUP.md, "Cosa protegge cosa").
+# Lo script segnala una policy trovata, non la toglie.
+if aws_cmd s3api get-bucket-policy --bucket "$BUCKET_NAME" > /dev/null 2>&1; then
+    warn "Il bucket ha una policy: le chiavi limitate dei workflow possono non funzionare."
+    warn "Per toglierla: aws --profile $AWS_PROFILE --endpoint-url $ENDPOINT s3api delete-bucket-policy --bucket $BUCKET_NAME"
+else
+    ok "Nessuna bucket policy: compatibile con la chiave limitata."
+fi
 
 # --- Step 4: Configurazione Lifecycle Rules ---
 info "Step 4/4 — Configurazione Lifecycle Rules..."
@@ -139,13 +116,10 @@ info "Step 4/4 — Configurazione Lifecycle Rules..."
 # `db-mensili/` (dal 30/12/2026) tiene la copia del primo backup di ogni mese
 # (backup-db.yml): 400 giorni, cioè 12 mensili più quello in corso
 # (docs/STANDARD_BACKUP_LOG.md §4, scadenza 13 mesi). Il prefisso non comincia
-# con `db/` e la regola dei 90 giorni non lo tocca. Il workflow non può
-# cancellare (Deny della policy): senza questa regola i mensili restano per
-# sempre, ~30 MB l'uno.
+# con `db/` e la regola dei 90 giorni non lo tocca. Il workflow non cancella
+# niente: senza questa regola i mensili restano per sempre, ~30 MB l'uno.
 #
-# Da verificare dopo il rilancio (BACKUP.md): che la scadenza non sia
-# bloccata dal Deny di DeleteObject nella bucket policy — su S3 le azioni del
-# lifecycle non passano dalla policy, su Spaces non è documentato.
+# Da verificare dopo il rilancio (BACKUP.md): che gli oggetti scadano davvero.
 LIFECYCLE=$(cat <<EOF
 {
     "Rules": [
@@ -223,17 +197,8 @@ echo "" | aws_cmd s3 cp - "s3://${BUCKET_NAME}/media/.keep"
 echo "" | aws_cmd s3 cp - "s3://${BUCKET_NAME}/checksums/.keep"
 ok "Struttura cartelle creata (db/, media/, checksums/)."
 
-# --- Test: Verifica che il delete sia bloccato ---
-info "Verifica protezione anti-cancellazione..."
-if aws_cmd s3 rm "s3://${BUCKET_NAME}/db/.keep" 2>/dev/null; then
-    warn "⚠️  ATTENZIONE: La policy Deny Delete potrebbe non essere attiva!"
-    warn "   Verifica manualmente la policy sul pannello DO."
-else
-    ok "Protezione confermata: impossibile cancellare file dal bucket."
-fi
-
 # --- Test: nessun accesso senza firma ---
-# Con lo statement Allow su `Principal: "*"` un PUT anonimo veniva accettato.
+# Fino al 26/09/2026 una policy con Allow su `Principal: "*"` accettava un PUT anonimo.
 info "Verifica che il bucket rifiuti le richieste non firmate..."
 ANON_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X PUT --data 'prova' \
     "https://${BUCKET_NAME}.${REGION}.digitaloceanspaces.com/verifica-accesso-anonimo.txt" || true)
@@ -254,12 +219,12 @@ echo "  Bucket:     $BUCKET_NAME"
 echo "  Regione:    $REGION"
 echo "  Endpoint:   $ENDPOINT"
 echo "  Versioning: Abilitato"
-echo "  Policy:     solo Deny Delete (nessun accesso anonimo)"
+echo "  Policy:     non applicata da questo script (vedi Step 3)"
 echo "  Lifecycle:  DB=90gg, DB mensili=400gg, manifest media=90gg, versioni media sostituite=30gg"
 echo ""
 echo "  ⚠️  PROSSIMI PASSI:"
-echo "  1. Crea una API key dedicata per il backup dal pannello DO"
-echo "     (Settings → API → Spaces Keys → Generate New Key)"
+echo "  1. Crea la chiave limitata per i workflow dal pannello DO: Limited Access,"
+echo "     solo $BUCKET_NAME, Read/Write/Delete (Spaces → Access Keys)"
 echo "  2. Configura i GitHub Secrets (vedi BACKUP.md)"
 echo "  3. Attiva MFA sull'account DO se non già attivo"
 echo ""
