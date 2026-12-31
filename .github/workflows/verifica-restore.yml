@@ -79,6 +79,15 @@ jobs:
           --health-retries=5
 
     steps:
+      # Solo lo script che aggiorna lo stato pubblico dei backup. Se non
+      # arriva, il backup va avanti lo stesso.
+      - name: Checkout dello script di stato
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/aggiorna-stato-backup.sh
+          sparse-checkout-cone-mode: false
+
       - name: Controlla che la fonte sia quella giusta
         run: |
           if [ "$FONTE" = "r2" ]; then
@@ -257,6 +266,21 @@ jobs:
       - name: Cleanup
         if: always()
         run: rm -f ./*.sql.gz.gpg ./*.sha256 dump.sql
+
+      # Stato pubblico (/api/stato-backup): l'esito di questa copia, anche
+      # quando è fallita (§6: una prova fallita fa rosso).
+      - name: Aggiorna lo stato pubblico dei backup
+        if: always()
+        continue-on-error: true
+        env:
+          STATO_BACKUP_TOKEN: ${{ secrets.STATO_BACKUP_TOKEN }}
+          URL_SITO: ${{ vars.URL_SITO || 'https://seashell-app-47mmf.ondigitalocean.app' }}
+          ESITO: ${{ job.status == 'success' && 'ok' || 'fallita' }}
+        run: |
+          set -euo pipefail
+          CORPO=$(jq -cn --arg fonte "$FONTE" --arg esito "$ESITO" \
+            '{evento: "verifica-restore", fonte: $fonte, esito: $esito}')
+          ./scripts/aggiorna-stato-backup.sh "$CORPO"
 
       - name: Riepilogo
         if: success()

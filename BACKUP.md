@@ -1,6 +1,14 @@
 # 🔒 Sistema di Backup — Sito Savino
 
-Sistema di backup sicuro e protetto da cancellazione, interamente su DigitalOcean.
+Dump cifrato del database ogni notte su DigitalOcean Spaces e Cloudflare R2 (con
+lock), copia mensile per 12 mesi, media ogni domenica, verifica del restore ogni
+lunedì e stato leggibile da fuori. Lo standard di riferimento è
+[`docs/STANDARD_BACKUP_LOG.md`](docs/STANDARD_BACKUP_LOG.md); la checklist di
+conformità è in fondo ([Conformità allo standard](#conformità-allo-standard)).
+
+[![Backup Database](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-db.yml/badge.svg)](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-db.yml)
+[![Backup Media](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-media.yml/badge.svg)](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/backup-media.yml)
+[![Verifica Restore](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/verifica-restore.yml/badge.svg)](https://github.com/MarcoVanzo/Sito_Savino/actions/workflows/verifica-restore.yml)
 
 ## Indice
 
@@ -8,11 +16,14 @@ Sistema di backup sicuro e protetto da cancellazione, interamente su DigitalOcea
 - [Setup Iniziale](#setup-iniziale)
 - [Come Funziona](#come-funziona)
 - [Backup Database (Giornaliero)](#backup-database-giornaliero)
+- [Backup Database Mensile](#backup-database-mensile)
 - [Backup Media (Settimanale)](#backup-media-settimanale)
+- [Stato leggibile da fuori](#stato-leggibile-da-fuori)
 - [Restore](#restore)
 - [Verifica Integrità](#verifica-integrità)
 - [Costi](#costi)
 - [Troubleshooting](#troubleshooting)
+- [Conformità allo standard](#conformità-allo-standard)
 
 ---
 
@@ -31,6 +42,7 @@ Sistema di backup sicuro e protetto da cancellazione, interamente su DigitalOcea
 │  │  DO Spaces  │────▶│   ♻️ Lifecycle: 90gg DB, 30gg Media │ │
 │  │  (media)    │copy │                                    │ │
 │  └─────────────┘     │   📁 db/YYYY/MM/backup-*.gpg       │ │
+│                      │   📁 db-mensili/YYYY-MM/ (400gg)   │ │
 │                      │   📁 media/...                      │ │
 │                      └────────────────────────────────────┘ │
 │                                                             │
@@ -257,6 +269,37 @@ MySQL → mysqldump → gzip (-90%) → GPG AES-256 → DO Spaces Backup
 **Workflow**: `.github/workflows/backup-db.yml`  
 **Path su Spaces**: `db/YYYY/MM/backup-YYYY-MM-DDTHHMMSSZ.sql.gz.gpg`
 
+### Backup Database Mensile
+
+Il primo backup riuscito di ogni mese (di norma quello del giorno 1; se fallisce,
+quello del giorno dopo) viene copiato **lato server** da `backup-db.yml`, passo
+«Copia mensile su Spaces», sotto:
+
+```
+db-mensili/YYYY-MM/backup-YYYY-MM-DDTHHMMSSZ.sql.gz.gpg (+ .sha256)
+```
+
+- Stesso bucket `sito-savino-backups`, stessa chiave `backup-writer`: nessun
+  permesso nuovo, nessun trasferimento in più (CopyObject).
+- Il prefisso **non** comincia con `db/`: non rientra nella regola
+  `db-backup-retention-90days` e non entra nell'elenco da cui
+  `verifica-restore.yml` prende l'ultimo dump.
+- Il passo rilegge il mensile del mese (dimensione > 500 byte) a ogni giro; se
+  manca o è vuoto il job fallisce e apre la issue `urgente`.
+- **Pulizia**: il workflow non può cancellare (la bucket policy nega
+  `DeleteObject` a ogni chiave). La scadenza è la regola lifecycle
+  `db-mensili-retention-400days` di `scripts/setup-backup-space.sh` (12 mensili
+  più quello in corso, §4 dello standard: scadenza 13 mesi), da applicare a mano
+  una volta rilanciando lo script (vedi [Conservazione e lock](#conservazione-e-lock)).
+  Se risultano più di 14 mesi, il workflow scrive un avviso.
+- **Solo su Spaces**, non su R2: Spaces è nell'abbonamento della società con
+  ampio margine (vedi [Costi](#costi)); R2 è già oltre i 10 GB gratuiti e
+  l'intestatario dell'account non è documentato.
+
+Ripristino da un mensile: come il restore manuale più sotto, con il percorso
+`s3://sito-savino-backups/db-mensili/YYYY-MM/…`; `scripts/restore-db.sh` e
+`scripts/verify-backup.sh` guardano solo `db/`.
+
 ### Backup Media (Settimanale)
 
 ```
@@ -272,7 +315,64 @@ DO Spaces Produzione → rclone copy → DO Spaces Backup
 
 In caso di fallimento di un backup, viene creata automaticamente una **GitHub Issue** con label `backup` e `urgente` contenente il link ai log del workflow. Vale anche per un job fermato dal tetto di `timeout-minutes`, che GitHub conclude "cancelled" e non "failure": fino al 26/09/2026 `backup-db.yml` guardava solo `failure()` e un dump andato in timeout non avvisava nessuno.
 
+Lo stato complessivo, con l'esito rosso del §6, è anche in JSON su
+`/api/stato-backup` ([Stato leggibile da fuori](#stato-leggibile-da-fuori)).
+
 Il sito visto da fuori lo controlla `sorveglianza-sito.yml`, **una volta l'ora**: per un controllo più fitto conviene un monitor esterno gratuito (UptimeRobot, Better Stack) su `/up`, che non consuma minuti di Actions (docs/INFRASTRUCTURE.md §9).
+
+---
+
+## Stato leggibile da fuori
+
+`GET https://savinodelbenevolley.it/api/stato-backup` (pubblico, senza cache)
+risponde con lo schema del §5 dello standard: solo date, esiti e dimensioni,
+niente nomi di bucket, file o host. Esempio (valori finti):
+
+```json
+{
+  "sistema": "sito-savino",
+  "ultimo_backup": "2026-12-30T03:06:10Z",
+  "ultimo_backup_cloud": {"spaces": "2026-12-30T03:06:10Z", "r2": "2026-12-30T03:06:10Z"},
+  "ultima_copia_immutabile": "2026-12-30T03:06:10Z",
+  "ultima_prova_ripristino": "2026-12-28T04:40:00Z",
+  "esito_prova_ripristino": "ok",
+  "esito": "verde",
+  "motivo": null,
+  "dimensione_ultimo_backup": 16480625,
+  "ultimo_backup_mensile": "2026-12",
+  "ultimo_backup_media": {"spaces": "2026-12-27T05:10:00Z", "r2": "2026-12-27T06:00:00Z"},
+  "generato_il": "2026-12-30T12:00:00Z"
+}
+```
+
+Come si aggiorna:
+
+- `backup-db.yml`, `backup-media.yml` (un passo per job: Spaces e R2) e i due
+  job di `verifica-restore.yml` chiamano a fine giro
+  `scripts/aggiorna-stato-backup.sh`, che fa `POST /api/stato-backup` con
+  `Authorization: Bearer` e il secret **`STATO_BACKUP_TOKEN`**. Il sito conosce
+  solo lo sha256 del token (**`STATO_BACKUP_TOKEN_SHA256`**, in chiaro nella
+  spec: da un'impronta di 256 bit casuali il token non si ricava).
+- Le date le mette il sito al momento del POST; si registrano solo le copie che
+  il workflow ha **riletto** (head-object su Spaces e R2). Un aggiornamento che
+  non arriva non fa fallire il backup: lascia invecchiare lo stato.
+- Senza token configurato (prima dei passi manuali) i workflow lo scrivono nel
+  log e vanno avanti; lo stato resta rosso per dati mancanti.
+- Codice: `App\Services\StatoDeiBackup` (regole), `StatoDeiBackupController`,
+  test in `tests/Feature/Observability/StatoDeiBackupLeggibileDaFuoriTest.php`.
+
+**Quando è rosso** (§6, calcolato a ogni lettura):
+
+| Regola | Motivo nel JSON |
+|---|---|
+| Nessuna destinazione (Spaces o R2) ha ricevuto il dump nelle ultime 26 ore | `nessun backup arrivato sul cloud nelle ultime 26 ore` |
+| La copia su R2 (immutabile) manca da più di 26 ore | `copia immutabile assente da più di 26 ore` |
+| L'ultima prova di ripristino di una delle due copie è fallita | `ultima prova di ripristino fallita (spaces/r2)` |
+| La prova meno recente fra le due copie ha più di 8 giorni, o manca | `nessuna prova di ripristino negli ultimi 8 giorni su tutte le copie` |
+
+I media sono nel JSON ma non cambiano l'esito (il §6 parla del giornaliero): un
+backup media fallito apre comunque la issue `urgente`. Gli altri due canali del
+§6 ci sono già: job fallito (mail di GitHub e issue `backup`+`urgente`) e badge.
 
 ---
 
@@ -429,13 +529,35 @@ Vai su **GitHub → Actions → Backup Database (o Media) → Run workflow** per
 
 ## Costi
 
-| Elemento | Stima Mensile |
-|----------|--------------|
-| DO Spaces backup bucket (minimo) | $5.00 |
-| Storage aggiuntivo (>250GB) | $0.02/GB |
-| Transfer (intra-DC, gratis) | $0.00 |
-| GitHub Actions (repo privato) | Gratis (2000 min/mese) |
-| **Totale stimato** | **~$5/mese** |
+Nessun costo aggiunto dai backup mensili né dallo stato: tutto sta in servizi
+che la società paga già.
+
+| Elemento | Costo |
+|----------|-------|
+| DO Spaces: abbonamento dell'account DigitalOcean della società, **250 GB + 1 TB di traffico per tutti i bucket** (docs/INFRASTRUCTURE.md §8) | $5,00/mese (già in essere) |
+| Spaces oltre i 250 GB | $0,02/GB (non raggiunto, vedi sotto) |
+| Cloudflare R2: 10 GB gratuiti, poi a consumo | stimato ~$0,05/mese (già in essere, vedi sotto) |
+| GitHub Actions | gratuito (repository pubblico) |
+| Stato `/api/stato-backup` | 0: una rotta dell'app esistente e poche righe nello store `persistente` |
+
+**Calcolo dei mensili (30/12/2026).** Occupazione stimata di Spaces (non misurata
+sul bucket): asset di produzione 11,77 GB + copia dei media 11,77 GB + `db/`
+90 giorni × ~15,5 MB ≈ 1,4 GB → **≈ 25 GB su 250**.
+
+| | Dump | Copie | Totale |
+|---|---|---|---|
+| Oggi | 16,5 MB (30/12; media di dicembre ~15,5 MB) | 12 | 198 MB ≈ **0,20 GB** |
+| Con crescita del dump | 30 MB | 14 (400 gg: 12 + il mese in corso + uno in scadenza) | 420 MB ≈ **0,42 GB** |
+
+25 GB + 0,42 GB ≈ 25,4 GB ≤ 250 GB → **resta nella quota inclusa, costo
+aggiuntivo $0**. La copia è lato server (nessun traffico in uscita) e Spaces non
+fa pagare le richieste. Il margine finisce solo se l'intero account supera i
+250 GB, cioè con oltre 220 GB di media in più.
+
+**Perché non anche su R2.** R2 contiene già ~13,3 GB (media 11,77 + `db/` ~100
+dump), oltre i 10 GB gratuiti: ogni GB in più costa ($0,015/GB-mese). Inoltre
+l'intestatario dell'account Cloudflare non è documentato (vedi
+[Conformità](#conformità-allo-standard)).
 
 ---
 
@@ -474,3 +596,66 @@ script: `Expiration.Days` per i dump (`db/`) e i manifest dei media, che non
 vengono mai riscritti; `NoncurrentDays` per le versioni sovrascritte dei media.
 Su R2 la scadenza è la regola di lifecycle (vedi "La copia fuori sede") e deve
 restare più lunga del lock.
+
+---
+
+## Conformità allo standard
+
+Stato al 30/12/2026 rispetto a [`docs/STANDARD_BACKUP_LOG.md`](docs/STANDARD_BACKUP_LOG.md).
+Il sito è **del cliente** (Savino Del Bene Volley, account DigitalOcean della
+società): ciò che richiederebbe costi nuovi o dati su account di MV Consulting
+non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
+
+| # | Requisito | Stato | Prova |
+|---|---|---|---|
+| 1 | 3 copie, 2 fornitori, 1 immutabile | ✅ DB: Spaces (DigitalOcean) + R2 (Cloudflare, bucket lock `retention-db` 90 gg) + backup gestito del cluster (7 gg). Media: produzione + Spaces + R2 (lock `retention-media` 30 gg). ⚠️ Intestatario dell'account R2 non documentato: **da decidere con il cliente / Marco** | Run 52667703431 (30/12): head-object riletto su Spaces e su R2, 16.480.625 B. Lock provato il 18/09 e l'1/10 (sopra e docs/INFRASTRUCTURE.md §9) |
+| 2 | Chiave dedicata, ruotabile, ≥2 copie fuori server | ⚠️ Dedicata: sì, passphrase GPG simmetrica `BACKUP_GPG_PASSPHRASE`, separata da `APP_KEY` (cifrata in `.do/app.yaml`, nessun codice le collega). Rotazione con versione nel nome (`k1`, `k2`): no. Seconda copia fuori da GitHub (password manager o PDF consegnato alla società): non verificata. `docs/INVENTARIO_CHIAVI.md`: assente. Non in perimetro (sito del cliente) | `backup-db.yml` passo «Dump…», `verifica-restore.yml` passo «Decifra»; secret aggiornato l'ultima volta il 27/06/2026 |
+| 3 | Prova di ripristino settimanale con confronto righe | ⚠️ Settimanale (lunedì) da **entrambe** le copie cloud, con checksum, decifratura e ripristino in un MySQL usa e getta: sì. Confronto delle righe per tabella con un conteggio salvato al dump (`*.counts.json`): no, i controlli sono a soglia (≥ 40 tabelle, tabelle chiave presenti e non vuote). Non in perimetro (sito del cliente) | Run 52302461664 (28/12, dopo #308): 79 tabelle, pages 40, players 55, site_settings 102, menu_items 74, su Spaces e su R2 |
+| 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg con la regola lifecycle da applicare a mano. ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili **non hanno lock** (solo il Deny Delete di Spaces): metterli su R2 costerebbe e l'account non è documentato | [Conservazione e lock](#conservazione-e-lock) |
+| 5 | Stato leggibile senza dati personali | ✅ `GET /api/stato-backup`, schema del §5, solo date, esiti e dimensioni (si riempie dopo i passi manuali sul token) | `StatoDeiBackupLeggibileDaFuoriTest` (13 test, fra cui «non dice bucket, host né file») |
+| 6 | Rosso se non arriva sul cloud | ✅ Esito rosso calcolato secondo il §6 su copie rilette dai workflow; job fallito → mail di GitHub e issue `backup`+`urgente`; badge nel README. Riga rossa nel riepilogo giornaliero (§9): il riepilogo non sta in questo repository, può leggere `/api/stato-backup` | Test del rosso: 26 ore, copia immutabile mancante, prova fallita, prova oltre 8 giorni |
+| 7 | Riapplicazione cancellazioni | ❌ Nessun registro delle cancellazioni (account chiusi da `/shop/account`, newsletter revocate). `activity_logs` registra le azioni dal pannello e sta nel DB: un ripristino lo riporta indietro con il resto. Non in perimetro (sito del cliente) | — |
+| 8 | Errori con avviso, audit log con conservazione, log persistenti | ⚠️ Errori: Sentry con avvisi, ma nell'organizzazione **di MV Consulting** `mv-consulting-5u` (progetti `sito-savino` e `sito-savino-browser`, PII disattivata): **da decidere con il cliente / Marco**. Errori dello scheduler via email (`AvvisoDelPianificatore`). Audit log: `activity_logs`, conservazione dichiarata **180 giorni** (`activity-log:prune --days=180`). Log Laravel: `LOG_CHANNEL=stderr` e nessun `log_destinations` in `.do/app.yaml`, quindi **persi a ogni riavvio o deploy**: **da decidere con il cliente / Marco** | `config/sentry.php`, `.do/app.yaml` (LOG_*), `routes/console.php` |
+
+### Conservazione e lock
+
+| Destinazione | Prefisso | Conservazione | Protezione | Rispetto allo standard |
+|---|---|---|---|---|
+| Spaces `sito-savino-backups` | `db/` | 90 gg (lifecycle `Expiration`) | Deny Delete nella bucket policy (non è un lock: la sovrascrittura resta permessa) | giornalieri ≥ 30: ok |
+| Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, **da applicare**) | Deny Delete | 12 mensili: ok; senza lock |
+| Spaces `sito-savino-backups` | `media/` | cumulativo; versioni sovrascritte 30 gg, manifest 90 gg | Deny Delete | — |
+| R2 `sito-savino-backup-offsite` | `db/` | lifecycle 100 gg | lock `retention-db` 90 gg | lock più lungo dei 30 consigliati: resta così (non si accorcia) |
+| R2 `sito-savino-backup-offsite` | `media/` | senza scadenza | lock `retention-media` 30 gg | ok |
+
+Regole proposte, **da non applicare senza una decisione** (costano e dipendono
+dall'account R2): su un bucket nuovo, `retention-db` a 30 gg con scadenza a 31;
+se i mensili andassero anche su R2,
+`npx wrangler r2 bucket lock add <bucket> --name retention-mensili --prefix db-mensili/ --retention-days 365`
+più `npx wrangler r2 bucket lifecycle add <bucket> scadenza-mensili db-mensili/ --expire-days 400`.
+
+Dopo aver applicato la regola dei mensili va verificato, come già per `db/`
+(«Verifica che la retention scada davvero»), che la scadenza non sia bloccata dal
+Deny di `DeleteObject`. Se non scadessero si accumulerebbero ~30 MB al mese:
+nessun costo finché l'account resta sotto i 250 GB.
+
+### Chiavi (solo nomi e posizione)
+
+| Nome | Dove | A cosa serve | Se si perde |
+|---|---|---|---|
+| `BACKUP_GPG_PASSPHRASE` | secret del repository GitHub (+ copia della società, non verificata) | cifra e decifra i dump | i dump cifrati con lei sono irrecuperabili |
+| `DO_BACKUP_SPACES_KEY` / `DO_BACKUP_SPACES_SECRET` | secret GitHub (chiave Spaces `backup-writer`) | scrive e legge `sito-savino-backups` | si rigenera dal pannello DO |
+| `DO_PROD_SPACES_KEY` / `DO_PROD_SPACES_SECRET` | secret GitHub | legge i media di produzione | si rigenera dal pannello DO |
+| `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | secret GitHub | copia e verifica su R2 | token da rigenerare sull'account Cloudflare |
+| `BACKUP_DB_*`, `BACKUP_DO_DB_TOKEN` | secret GitHub | dump e apertura temporanea del firewall del DB | si rigenerano dal pannello DO |
+| `STATO_BACKUP_TOKEN` (nuovo) | secret GitHub | aggiorna `/api/stato-backup` | se ne genera un altro, con il suo sha256 |
+| `STATO_BACKUP_TOKEN_SHA256` (nuovo) | `.do/app.yaml`, a livello d'app, in chiaro | verifica il token | — (non è un segreto) |
+
+### Ripristino e cancellazioni
+
+Ripristino: sezione [Restore](#restore) (giornalieri da `db/`, mensili da
+`db-mensili/`). Non esiste un registro delle cancellazioni (punto 7): dopo un
+ripristino in produzione i dati cancellati dopo la data del backup (account
+chiusi da `/shop/account`, iscrizioni revocate) **tornano**, e non c'è una fonte
+da cui ricostruirle: `activity_logs` registra solo le azioni dal pannello e sta
+nello stesso DB. Oggi l'unica mitigazione è ripristinare il backup più recente
+possibile e annotare la data. Non in perimetro (sito del cliente).

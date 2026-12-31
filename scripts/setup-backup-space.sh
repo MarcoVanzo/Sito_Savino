@@ -136,6 +136,13 @@ info "Step 4/4 — Configurazione Lifecycle Rules..."
 # di buco. Scadono solo le versioni sovrascritte. I manifest settimanali hanno
 # nome con la data, come i dump, e seguono i dump.
 #
+# `db-mensili/` (dal 30/12/2026) tiene la copia del primo backup di ogni mese
+# (backup-db.yml): 400 giorni, cioè 12 mensili più quello in corso
+# (docs/STANDARD_BACKUP_LOG.md §4, scadenza 13 mesi). Il prefisso non comincia
+# con `db/` e la regola dei 90 giorni non lo tocca. Il workflow non può
+# cancellare (Deny della policy): senza questa regola i mensili restano per
+# sempre, ~30 MB l'uno.
+#
 # Da verificare dopo il rilancio (BACKUP.md): che la scadenza non sia
 # bloccata dal Deny di DeleteObject nella bucket policy — su S3 le azioni del
 # lifecycle non passano dalla policy, su Spaces non è documentato.
@@ -153,6 +160,19 @@ LIFECYCLE=$(cat <<EOF
             },
             "NoncurrentVersionExpiration": {
                 "NoncurrentDays": 90
+            }
+        },
+        {
+            "ID": "db-mensili-retention-400days",
+            "Filter": {
+                "Prefix": "db-mensili/"
+            },
+            "Status": "Enabled",
+            "Expiration": {
+                "Days": 400
+            },
+            "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 30
             }
         },
         {
@@ -194,7 +214,7 @@ echo "$LIFECYCLE" | aws_cmd s3api put-bucket-lifecycle-configuration \
     --bucket "$BUCKET_NAME" \
     --lifecycle-configuration file:///dev/stdin
 
-ok "Lifecycle rules configurate: DB=90gg dalla creazione, manifest media=90gg, versioni sostituite dei media=30gg, multipart abort=7gg."
+ok "Lifecycle rules configurate: DB=90gg dalla creazione, DB mensili=400gg, manifest media=90gg, versioni sostituite dei media=30gg, multipart abort=7gg."
 
 # --- Creazione struttura cartelle ---
 info "Creazione struttura cartelle nel bucket..."
@@ -235,7 +255,7 @@ echo "  Regione:    $REGION"
 echo "  Endpoint:   $ENDPOINT"
 echo "  Versioning: Abilitato"
 echo "  Policy:     solo Deny Delete (nessun accesso anonimo)"
-echo "  Lifecycle:  DB=90gg, manifest media=90gg, versioni media sostituite=30gg"
+echo "  Lifecycle:  DB=90gg, DB mensili=400gg, manifest media=90gg, versioni media sostituite=30gg"
 echo ""
 echo "  ⚠️  PROSSIMI PASSI:"
 echo "  1. Crea una API key dedicata per il backup dal pannello DO"
