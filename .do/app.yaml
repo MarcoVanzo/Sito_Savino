@@ -85,6 +85,10 @@ envs:
 - key: AVVISI_EMAIL
   scope: RUN_TIME
   value: allarmi@mv-consulting.it
+# Impronta SHA-256 del token con cui la verifica dei backup (GitHub Actions) registra le prove su /api/stato-backup. Non è un segreto: il token sta solo nel secret STATO_BACKUP_TOKEN.
+- key: STATO_BACKUP_TOKEN_SHA256
+  scope: RUN_TIME
+  value: 1d0053e3e9cc1b9cfb910dabd1cf82ab705df380d008c1c25b215d5ce66971e7
 # Stripe (shop e aste). A livello d'app: lo vedono web, worker e scheduler.
 # I segreti sono cifrati da DigitalOcean (EV[...]): si rigenerano dal pannello,
 # poi si ricopiano qui da `doctl apps spec get`, o il deploy li cancella.
