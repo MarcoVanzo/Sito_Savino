@@ -304,10 +304,9 @@ jobs:
   # -----------------------------------------------------------------
   # Copia fuori da DigitalOcean, su un bucket che non si riscrive
   #
-  # Su Spaces la protezione è una bucket policy che vieta le cancellazioni: non
-  # tiene contro chi ha una chiave con permessi di gestione, perché quella
-  # policy la può riscrivere, e comunque `PutObject` resta permesso — le foto
-  # si possono sovrascrivere con spazzatura. Su R2 la regola `retention-media`
+  # Su Spaces non c'è protezione dalla cancellazione (dal 31/12/2026: chiave
+  # limitata al bucket, che DigitalOcean non ammette insieme a una policy):
+  # chi ha la chiave può cancellare o sovrascrivere le foto. Su R2 la regola `retention-media`
   # impedisce cancellazione e sovrascrittura per 30 giorni, chiunque sia a
   # chiedere, e le credenziali vivono su Cloudflare: chi compromette
   # DigitalOcean non le ha.

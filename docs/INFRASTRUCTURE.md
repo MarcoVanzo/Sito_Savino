@@ -821,8 +821,8 @@ casa.
 | Codice sorgente | ✅ Git | Ad ogni push | GitHub |
 | Droplet CompreFace | ✅ Backup DigitalOcean | Giornaliero, conservati 7 giorni (attivati il 23/09/2026, ~$7,20/mese) | Immagine intera del droplet. È l'unica copia della face collection, cioè degli esempi appresi: le foto di addestramento non vengono conservate (`CLAUDE.md` §12-ter), e senza backup un droplet perso significherebbe riaddestrare da capo |
 
-Il bucket di backup ha una policy che nega la cancellazione ma non la
-sovrascrittura. La copia su R2 sta fuori dal perimetro dell'account DigitalOcean
+Il bucket di backup su Spaces non ha protezione dalla cancellazione (dal
+31/12/2026, vedi sotto). La copia su R2 sta fuori dal perimetro dell'account DigitalOcean
 e viene scritta a ogni giro (il 1/10 verificata la copia del dump), ed è
 **immutabile**: il bucket `sito-savino-backup-offsite` ha le regole di lock
 `retention-db` (`db/`, 90 giorni) e `retention-media` (`media/`, 30 giorni),
@@ -832,13 +832,14 @@ sovrascrittura risponde 409 «The object is locked by the bucket policy» e la
 cancellazione non toglie il file. Dettagli, setup e restore in
 [`BACKUP.md`](../BACKUP.md).
 
-La chiave dei workflow di backup (`backup-writer`) ha accesso completo
-all'account Spaces: DigitalOcean non ammette chiavi limitate su un bucket con
-policy. Chi la ottenesse potrebbe sovrascrivere i backup su Spaces e riscrivere
-la policy, e il versioning di quel bucket non è verificato. È una scelta
-consapevole (3/10/2026): la chiave sta solo nei secret di GitHub, il sito usa
-una chiave limitata al proprio bucket e le copie su R2, bloccate, restano fuori
-dalla sua portata.
+La chiave dei workflow di backup (`backup-writer-limitata`, dal 31/12/2026)
+vede solo `sito-savino-backups`. DigitalOcean non ammette chiavi limitate su un
+bucket con policy, quindi il Deny Delete è stato tolto: fra le due protezioni
+si è scelta la chiave limitata, perché quella precedente (`backup-writer`)
+aveva accesso completo a tutti i bucket del team. Chi ottenesse la chiave
+potrebbe cancellare o sovrascrivere i backup su Spaces, non gli altri bucket, e
+le copie su R2, bloccate, restano fuori dalla sua portata. La chiave sta nei
+secret di GitHub e nel password manager.
 
 ### Sicurezza
 
