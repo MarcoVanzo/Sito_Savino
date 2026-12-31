@@ -54,7 +54,7 @@ conformità è in fondo ([Conformità allo standard](#conformità-allo-standard)
 
 | Livello | Protegge da | Limite |
 |---------|-------------|--------|
-| **Chiave limitata** (Spaces) | La chiave dei workflow, `backup-writer-limitata`, vede solo `sito-savino-backups`: chi la ottiene non arriva alle foto di produzione — verificato il 31/12/2026, «AccessDenied» | Su quel bucket può scrivere e **cancellare**: contro questo c'è la copia su R2 |
+| **Chiave limitata + versioning** (Spaces) | Dal 31/12/2026 i workflow usano `backup-writer-limitata`, che vede solo `sito-savino-backups`: una chiave rubata non tocca gli altri bucket. Il versioning tiene le versioni sovrascritte | **Nessuna bucket policy**: DigitalOcean non ammette chiavi limitate su un bucket con policy. Chi ha la chiave può cancellare e sovrascrivere su Spaces: la copia non cancellabile è su R2 |
 | **Bucket lock** (Cloudflare R2) | Cancellazione *e* sovrascrittura, per la durata della retention, chiunque sia a chiedere | Va configurato una volta sola sul bucket (vedi sotto); finché i segreti `R2_*` non ci sono, la copia non parte |
 | **Cifratura GPG** | Lettura: i dump sono illeggibili senza passphrase | Se si perde la passphrase si perdono i backup: sta nei secret GitHub e va tenuta anche altrove |
 | **Verifica del restore** | Backup che esistono ma non si ripristinano | Vedi `verifica-restore.yml`: gira ogni lunedì e apre una issue se l'ultimo dump non torna su |
@@ -63,13 +63,6 @@ conformità è in fondo ([Conformità allo standard](#conformità-allo-standard)
 > non offre né Object Lock né versioning con le garanzie di S3: non dare per
 > scontato che una versione precedente esista. La copia davvero immutabile è
 > quella su R2.
-
-> **Perché non c'è più la bucket policy.** Fino al 31/12/2026 una policy «Deny
-> Delete» vietava a tutti di cancellare dal bucket. DigitalOcean però rifiuta le
-> chiavi limitate sui bucket con una policy («Only 'All Permissions' access keys
-> support buckets with S3 bucket policies»), quindi i workflow usavano una chiave
-> con accesso a tutti i bucket. È stata tolta per passare alla chiave limitata.
-> Rimetterla può bloccare i backup.
 
 ### La copia fuori sede (Cloudflare R2)
 
@@ -144,11 +137,10 @@ nulla.
 
 ### Step 1 — Crea API Key Full-Access (admin)
 
-1. Vai su **DigitalOcean → Spaces Object Storage → Access Keys**
-2. Clicca **Create Access Key** e scegli **Full Access**
-3. Nome: `backup-admin` (serve solo in locale, per il setup)
+1. Vai su **DigitalOcean → Settings → API → Spaces Keys**
+2. Clicca **Generate New Key**
+3. Nome: `backup-admin` (sarà usata solo localmente per il setup)
 4. Salva Access Key e Secret in un posto sicuro
-5. **Eliminala alla fine del setup**: vede tutti i bucket
 
 ### Step 2 — Configura AWS CLI locale
 
@@ -170,26 +162,20 @@ cd /path/to/sito-savino
 Questo script:
 - ✅ Crea il bucket `sito-savino-backups`
 - ✅ Abilita il versioning
-- ✅ Avvisa se il bucket ha una policy, incompatibile con la chiave limitata
+- ✅ Toglie una Bucket Policy eventualmente presente (con una policy le chiavi limitate non funzionano)
 - ✅ Configura le lifecycle rules
-- ✅ Verifica che il bucket rifiuti le richieste senza chiave
+- ✅ Verifica che il bucket rifiuti le richieste non firmate
 
 ### Step 4 — Crea API Key per il Backup (limitata)
 
-1. Vai su **DigitalOcean → Spaces Object Storage → Access Keys**
-2. Clicca **Create Access Key** e scegli **Limited Access**
-3. Seleziona solo `sito-savino-backups`, permesso **Read/Write/Delete** (il valore proposto è Read)
-4. Nome: `backup-writer-limitata`
-5. Salva Access Key e Secret nei secret di GitHub (Step 5)
+1. Vai su **DigitalOcean → Settings → API → Spaces Keys**
+2. Clicca **Generate New Key**
+3. Nome: `backup-writer-limitata`, accesso **Limited** al solo bucket `sito-savino-backups` (Read/Write/Delete)
+4. Salva Access Key e Secret nei secret del repo e nel password manager
+5. Per gli script manuali (`verify-backup.sh`, `restore-db.sh`) mettila anche nel
+   profilo aws locale: `aws configure --profile savino-backups` (region `fra1`)
 
-> ⚠️ Questa key è usata da GitHub Actions. Se compromessa permette di cancellare i backup su Spaces, non le foto di produzione né la copia su R2.
-
-Per gli script manuali (`verify-backup.sh`, `restore-db.sh`) la stessa chiave va
-nel profilo `savino-backups`:
-
-```bash
-aws configure --profile savino-backups   # region: fra1
-```
+> ⚠️ Questa key è usata da GitHub Actions. Se compromessa può cancellare e sovrascrivere su Spaces, ma solo in questo bucket: la copia su R2 resta bloccata dal lock.
 
 ### Step 5 — Configura GitHub Secrets
 
@@ -295,14 +281,14 @@ quello del giorno dopo) viene copiato **lato server** da `backup-db.yml`, passo
 db-mensili/YYYY-MM/backup-YYYY-MM-DDTHHMMSSZ.sql.gz.gpg (+ .sha256)
 ```
 
-- Stesso bucket `sito-savino-backups`, stessa chiave dei giornalieri: nessun
+- Stesso bucket `sito-savino-backups`, stessa chiave `backup-writer-limitata`: nessun
   permesso nuovo, nessun trasferimento in più (CopyObject).
 - Il prefisso **non** comincia con `db/`: non rientra nella regola
   `db-backup-retention-90days` e non entra nell'elenco da cui
   `verifica-restore.yml` prende l'ultimo dump.
 - Il passo rilegge il mensile del mese (dimensione > 500 byte) a ogni giro; se
   manca o è vuoto il job fallisce e apre la issue `urgente`.
-- **Pulizia**: il workflow non cancella mai backup, per scelta. La scadenza è la regola lifecycle
+- **Pulizia**: il workflow non cancella i mensili. La scadenza è la regola lifecycle
   `db-mensili-retention-400days` di `scripts/setup-backup-space.sh` (12 mensili
   più quello in corso, §4 dello standard: scadenza 13 mesi), da applicare a mano
   una volta rilanciando lo script (vedi [Conservazione e lock](#conservazione-e-lock)).
@@ -487,17 +473,6 @@ Lo script verifica:
 - ✅ Decompressione gzip
 - ✅ Validità del file SQL (header, tabelle, completamento)
 
-### Verifica che la chiave sia davvero limitata
-
-```bash
-# Questo comando DEVE fallire con "AccessDenied"
-aws --profile savino-backups --endpoint-url https://fra1.digitaloceanspaces.com \
-    s3 ls s3://sito-savino-assets-2026/
-```
-
-La protezione dalle cancellazioni sta su R2, non su Spaces: vedi la prova del
-lock nella sezione su Cloudflare R2.
-
 ### Verifica che il bucket non sia aperto a chi non ha chiavi
 
 Fino al 26/09/2026 la bucket policy aveva anche uno statement `Allow` con
@@ -517,8 +492,8 @@ curl -s -o /dev/null -w '%{http_code}\n' \
     https://sito-savino-backups.fra1.digitaloceanspaces.com/db/.keep
 ```
 
-Un `200` su uno qualsiasi vuol dire che il bucket è aperto: controllare policy
-e ACL dal pannello DO.
+Un `200` su uno qualsiasi vuol dire che il bucket è aperto: controllare ACL
+e accessi dal pannello DO.
 
 ### Verifica che la retention scada davvero
 
@@ -533,8 +508,7 @@ aws --profile do-admin --endpoint-url https://fra1.digitaloceanspaces.com \
 ```
 
 Dopo il primo giro utile (Spaces applica il lifecycle una volta al giorno)
-nessun oggetto di `db/` deve avere più di 91 giorni. Se ne restano, controllare
-che la regola sia applicata; la policy che poteva bloccarla non c'è più.
+nessun oggetto di `db/` deve avere più di 91 giorni.
 
 ### Trigger manuale dei workflow
 
@@ -588,17 +562,12 @@ Il database è dietro firewall e il workflow apre da solo il passaggio al propri
 
 Verifica che le API key configurate nei GitHub Secrets siano corrette e attive. Le key scadono se ruotate manualmente dal pannello DO.
 
-### Devo cancellare un file dal bucket di backup
+### Devo cancellare un file dal bucket di backup (es. per motivi legali)
 
-Con la chiave limitata si può (es. per motivi legali), ma il versioning può
-conservare la versione precedente, e la copia su R2 resta bloccata fino alla fine
-della retention.
-
-### «Bucket has a bucket policy» creando una chiave limitata
-
-Qualcuno ha rimesso una policy sul bucket: DigitalOcean non ammette le due cose
-insieme. Serve una chiave Full Access temporanea per togliere la policy
-(`s3api delete-bucket-policy`), da eliminare subito dopo.
+Su Spaces si cancella con una chiave del team (non c'è più una policy che lo
+impedisca, dal 31/12/2026); col versioning attivo va tolta anche la versione
+(`aws s3api delete-object --version-id …`). La copia su R2 resta fino alla
+scadenza del lock: è voluto.
 
 ### Ho perso la passphrase GPG
 
@@ -634,7 +603,7 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 | 1 | 3 copie, 2 fornitori, 1 immutabile | ✅ DB: Spaces (DigitalOcean) + R2 (Cloudflare, bucket lock `retention-db` 90 gg) + backup gestito del cluster (7 gg). Media: produzione + Spaces + R2 (lock `retention-media` 30 gg). ⚠️ Intestatario dell'account R2 non documentato: **da decidere con il cliente / Marco** | Run 52667703431 (30/12): head-object riletto su Spaces e su R2, 16.480.625 B. Lock provato il 18/09 e l'1/10 (sopra e docs/INFRASTRUCTURE.md §9) |
 | 2 | Chiave dedicata, ruotabile, ≥2 copie fuori server | ⚠️ Dedicata: sì, passphrase GPG simmetrica `BACKUP_GPG_PASSPHRASE`, separata da `APP_KEY` (cifrata in `.do/app.yaml`, nessun codice le collega). Rotazione con versione nel nome (`k1`, `k2`): no. Seconda copia fuori da GitHub (password manager o PDF consegnato alla società): ✅ nel password manager dal 31/12/2026, provata aprendo il dump del giorno; la copia consegnata alla società resta da fare. `docs/INVENTARIO_CHIAVI.md`: assente. Non in perimetro (sito del cliente) | `backup-db.yml` passo «Dump…», `verifica-restore.yml` passo «Decifra»; secret aggiornato l'ultima volta il 27/06/2026 |
 | 3 | Prova di ripristino settimanale con confronto righe | ⚠️ Settimanale (lunedì) da **entrambe** le copie cloud, con checksum, decifratura e ripristino in un MySQL usa e getta: sì. Confronto delle righe per tabella con un conteggio salvato al dump (`*.counts.json`): no, i controlli sono a soglia (≥ 40 tabelle, tabelle chiave presenti e non vuote). Non in perimetro (sito del cliente) | Run 52302461664 (28/12, dopo #308): 79 tabelle, pages 40, players 55, site_settings 102, menu_items 74, su Spaces e su R2 |
-| 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg con la regola lifecycle da applicare a mano. ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili **non hanno lock** e stanno solo su Spaces: la chiave dei workflow può cancellarli: metterli su R2 costerebbe e l'account non è documentato | [Conservazione e lock](#conservazione-e-lock) |
+| 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg con la regola lifecycle da applicare a mano. ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili **non hanno lock** né protezione dalla cancellazione su Spaces (chiave limitata al bucket, senza policy, dal 31/12/2026): metterli su R2 costerebbe e l'account non è documentato | [Conservazione e lock](#conservazione-e-lock) |
 | 5 | Stato leggibile senza dati personali | ✅ `GET /api/stato-backup`, schema del §5, solo date, esiti e dimensioni (si riempie dopo i passi manuali sul token) | `StatoDeiBackupLeggibileDaFuoriTest` (13 test, fra cui «non dice bucket, host né file») |
 | 6 | Rosso se non arriva sul cloud | ✅ Esito rosso calcolato secondo il §6 su copie rilette dai workflow; job fallito → mail di GitHub e issue `backup`+`urgente`; badge nel README. Riga rossa nel riepilogo giornaliero (§9): il riepilogo non sta in questo repository, può leggere `/api/stato-backup` | Test del rosso: 26 ore, copia immutabile mancante, prova fallita, prova oltre 8 giorni |
 | 7 | Riapplicazione cancellazioni | ❌ Nessun registro delle cancellazioni (account chiusi da `/shop/account`, newsletter revocate). `activity_logs` registra le azioni dal pannello e sta nel DB: un ripristino lo riporta indietro con il resto. Non in perimetro (sito del cliente) | — |
@@ -644,9 +613,9 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 
 | Destinazione | Prefisso | Conservazione | Protezione | Rispetto allo standard |
 |---|---|---|---|---|
-| Spaces `sito-savino-backups` | `db/` | 90 gg (lifecycle `Expiration`) | nessun lock: la chiave dei workflow può cancellare e sovrascrivere | giornalieri ≥ 30: ok |
-| Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, **da applicare**) | nessun lock, e nessuna copia su R2 | 12 mensili: ok; senza lock |
-| Spaces `sito-savino-backups` | `media/` | cumulativo; versioni sovrascritte 30 gg, manifest 90 gg | nessun lock | — |
+| Spaces `sito-savino-backups` | `db/` | 90 gg (lifecycle `Expiration`) | nessuno (chiave limitata al bucket; versioning) | giornalieri ≥ 30: ok |
+| Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, applicata il 31/12/2026) | nessuno, e nessuna copia su R2 | 12 mensili: ok; senza lock |
+| Spaces `sito-savino-backups` | `media/` | cumulativo; versioni sovrascritte 30 gg, manifest 90 gg | nessuno | — |
 | R2 `sito-savino-backup-offsite` | `db/` | lifecycle 100 gg | lock `retention-db` 90 gg | lock più lungo dei 30 consigliati: resta così (non si accorcia) |
 | R2 `sito-savino-backup-offsite` | `media/` | senza scadenza | lock `retention-media` 30 gg | ok |
 
@@ -657,7 +626,7 @@ se i mensili andassero anche su R2,
 più `npx wrangler r2 bucket lifecycle add <bucket> scadenza-mensili db-mensili/ --expire-days 400`.
 
 Dopo aver applicato la regola dei mensili va verificato, come già per `db/`
-(«Verifica che la retention scada davvero»), che i file scadano. Se non scadessero si accumulerebbero ~30 MB al mese:
+(«Verifica che la retention scada davvero»), che la scadenza funzioni. Se non scadessero si accumulerebbero ~30 MB al mese:
 nessun costo finché l'account resta sotto i 250 GB.
 
 ### Chiavi (solo nomi e posizione)
@@ -665,7 +634,7 @@ nessun costo finché l'account resta sotto i 250 GB.
 | Nome | Dove | A cosa serve | Se si perde |
 |---|---|---|---|
 | `BACKUP_GPG_PASSPHRASE` | secret del repository GitHub + password manager (verificata il 31/12/2026); copia della società da fare | cifra e decifra i dump | i dump cifrati con lei sono irrecuperabili |
-| `DO_BACKUP_SPACES_KEY` / `DO_BACKUP_SPACES_SECRET` | secret GitHub e profilo aws locale `savino-backups` (chiave Spaces `backup-writer-limitata`) | scrive e legge `sito-savino-backups` | si rigenera dal pannello DO |
+| `DO_BACKUP_SPACES_KEY` / `DO_BACKUP_SPACES_SECRET` | secret GitHub (chiave Spaces `backup-writer-limitata`, solo questo bucket) + password manager | scrive e legge `sito-savino-backups` | si rigenera dal pannello DO |
 | `DO_PROD_SPACES_KEY` / `DO_PROD_SPACES_SECRET` | secret GitHub | legge i media di produzione | si rigenera dal pannello DO |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | secret GitHub | copia e verifica su R2 | token da rigenerare sull'account Cloudflare |
 | `BACKUP_DB_*`, `BACKUP_DO_DB_TOKEN` | secret GitHub | dump e apertura temporanea del firewall del DB | si rigenerano dal pannello DO |

@@ -304,9 +304,9 @@ jobs:
   # -----------------------------------------------------------------
   # Copia fuori da DigitalOcean, su un bucket che non si riscrive
   #
-  # Su Spaces la chiave dei workflow è limitata al bucket dei backup, ma lì può
-  # scrivere e cancellare: chi la ottiene può togliere o sovrascrivere le foto
-  # salvate (quelle di produzione no). Su R2 la regola `retention-media`
+  # Su Spaces non c'è protezione dalla cancellazione (dal 31/12/2026: chiave
+  # limitata al bucket, che DigitalOcean non ammette insieme a una policy):
+  # chi ha la chiave può cancellare o sovrascrivere le foto. Su R2 la regola `retention-media`
   # impedisce cancellazione e sovrascrittura per 30 giorni, chiunque sia a
   # chiedere, e le credenziali vivono su Cloudflare: chi compromette
   # DigitalOcean non le ha.

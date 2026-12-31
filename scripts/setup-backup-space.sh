@@ -80,22 +80,21 @@ else
     error "Versioning non abilitato correttamente. Stato: $VERSIONING"
 fi
 
-# --- Step 3: Nessuna bucket policy ---
-info "Step 3/4 — Controllo che il bucket non abbia una policy..."
-
-# Fino al 31/12/2026 qui si applicava una policy «Deny Delete». È stata tolta:
-# DigitalOcean rifiuta le chiavi limitate sui bucket con una policy («Only 'All
-# Permissions' access keys support buckets with S3 bucket policies»), quindi i
-# workflow dovevano usare una chiave con accesso a tutti i bucket, foto di
-# produzione comprese. Ora usano `backup-writer-limitata`, che vede solo questo
-# bucket. Chi ha quella chiave può cancellare i backup su Spaces: la copia che
-# non si cancella è quella su R2 (BACKUP.md, "Cosa protegge cosa").
-# Lo script segnala una policy trovata, non la toglie.
-if aws_cmd s3api get-bucket-policy --bucket "$BUCKET_NAME" > /dev/null 2>&1; then
-    warn "Il bucket ha una policy: le chiavi limitate dei workflow possono non funzionare."
-    warn "Per toglierla: aws --profile $AWS_PROFILE --endpoint-url $ENDPOINT s3api delete-bucket-policy --bucket $BUCKET_NAME"
+# --- Step 3: nessuna Bucket Policy ---
+info "Step 3/4 — Nessuna Bucket Policy (chiave limitata al bucket)..."
+# Fino al 31/12/2026 qui si applicava una policy Deny su DeleteObject,
+# DeleteObjectVersion e DeleteBucket. DigitalOcean però non ammette chiavi
+# Spaces *limitate* su un bucket che ha una policy, e la chiave dei workflow
+# (backup-writer, accesso completo a tutti i bucket del team) è stata sostituita
+# da backup-writer-limitata, che vede solo questo bucket. Fra le due protezioni
+# si è scelta la chiave limitata: la copia non cancellabile è su R2 (lock del
+# bucket), qui restano versioning e lifecycle. Lo script quindi TOGLIE una
+# policy eventualmente presente invece di rimetterla.
+if aws_cmd s3api get-bucket-policy --bucket "$BUCKET_NAME" >/dev/null 2>&1; then
+    aws_cmd s3api delete-bucket-policy --bucket "$BUCKET_NAME"
+    ok "Bucket Policy tolta (le chiavi limitate non funzionano con una policy)."
 else
-    ok "Nessuna bucket policy: compatibile con la chiave limitata."
+    ok "Nessuna Bucket Policy: corretto."
 fi
 
 # --- Step 4: Configurazione Lifecycle Rules ---
@@ -116,10 +115,8 @@ info "Step 4/4 — Configurazione Lifecycle Rules..."
 # `db-mensili/` (dal 30/12/2026) tiene la copia del primo backup di ogni mese
 # (backup-db.yml): 400 giorni, cioè 12 mensili più quello in corso
 # (docs/STANDARD_BACKUP_LOG.md §4, scadenza 13 mesi). Il prefisso non comincia
-# con `db/` e la regola dei 90 giorni non lo tocca. Il workflow non cancella
-# niente: senza questa regola i mensili restano per sempre, ~30 MB l'uno.
-#
-# Da verificare dopo il rilancio (BACKUP.md): che gli oggetti scadano davvero.
+# con `db/` e la regola dei 90 giorni non lo tocca. Il workflow non pulisce i
+# mensili: senza questa regola resterebbero per sempre, ~30 MB l'uno.
 LIFECYCLE=$(cat <<EOF
 {
     "Rules": [
@@ -198,7 +195,7 @@ echo "" | aws_cmd s3 cp - "s3://${BUCKET_NAME}/checksums/.keep"
 ok "Struttura cartelle creata (db/, media/, checksums/)."
 
 # --- Test: nessun accesso senza firma ---
-# Fino al 26/09/2026 una policy con Allow su `Principal: "*"` accettava un PUT anonimo.
+# Con lo statement Allow su `Principal: "*"` un PUT anonimo veniva accettato.
 info "Verifica che il bucket rifiuti le richieste non firmate..."
 ANON_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X PUT --data 'prova' \
     "https://${BUCKET_NAME}.${REGION}.digitaloceanspaces.com/verifica-accesso-anonimo.txt" || true)
@@ -206,7 +203,7 @@ if [ "$ANON_STATUS" == "403" ]; then
     ok "PUT non firmato rifiutato (403)."
 else
     warn "⚠️  PUT non firmato ha risposto ${ANON_STATUS}: il bucket potrebbe essere scrivibile senza chiavi."
-    warn "   Controlla policy e ACL dal pannello DO."
+    warn "   Controlla ACL e accessi dal pannello DO."
 fi
 
 # --- Riepilogo ---
@@ -219,12 +216,12 @@ echo "  Bucket:     $BUCKET_NAME"
 echo "  Regione:    $REGION"
 echo "  Endpoint:   $ENDPOINT"
 echo "  Versioning: Abilitato"
-echo "  Policy:     non applicata da questo script (vedi Step 3)"
+echo "  Policy:     nessuna (chiave limitata; copia immutabile su R2)"
 echo "  Lifecycle:  DB=90gg, DB mensili=400gg, manifest media=90gg, versioni media sostituite=30gg"
 echo ""
 echo "  ⚠️  PROSSIMI PASSI:"
-echo "  1. Crea la chiave limitata per i workflow dal pannello DO: Limited Access,"
-echo "     solo $BUCKET_NAME, Read/Write/Delete (Spaces → Access Keys)"
+echo "  1. Crea una API key dedicata per il backup dal pannello DO"
+echo "     (Settings → API → Spaces Keys → Generate New Key)"
 echo "  2. Configura i GitHub Secrets (vedi BACKUP.md)"
 echo "  3. Attiva MFA sull'account DO se non già attivo"
 echo ""
