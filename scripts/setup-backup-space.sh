@@ -5,16 +5,16 @@
 #
 # Prerequisiti:
 #   - AWS CLI installato (brew install awscli)
-#   - Full-access key DO Spaces configurata:
-#     aws configure --profile do-admin
+#   - Una chiave Spaces ad accesso completo, creata per il setup e revocata
+#     subito dopo (BACKUP.md, Step 1-2), in un profilo AWS CLI:
+#     aws configure --profile <profilo>
 #       AWS Access Key ID:     <full-access-key>
 #       AWS Secret Access Key: <full-access-secret>
 #       Default region name:   fra1
 #       Default output format: json
 #
 # Uso:
-#   chmod +x scripts/setup-backup-space.sh
-#   ./scripts/setup-backup-space.sh
+#   AWS_PROFILE=<profilo> ./scripts/setup-backup-space.sh
 # =============================================================================
 
 set -euo pipefail
@@ -23,7 +23,10 @@ set -euo pipefail
 BUCKET_NAME="sito-savino-backups"
 REGION="fra1"
 ENDPOINT="https://${REGION}.digitaloceanspaces.com"
-AWS_PROFILE="do-admin"
+# Il profilo si dichiara a ogni lancio: un nome fisso puntava a una chiave
+# ad accesso completo lasciata configurata sulla macchina, e lo script la
+# usava senza chiederlo.
+AWS_PROFILE="${AWS_PROFILE:?Indica il profilo con la chiave ad accesso completo: AWS_PROFILE=<profilo> $0}"
 
 # Colori per output
 RED='\033[0;31m'

@@ -146,7 +146,7 @@ nulla.
 ### Step 2 — Configura AWS CLI locale
 
 ```bash
-aws configure --profile do-admin
+aws configure --profile backup-admin
 # AWS Access Key ID:     <backup-admin-access-key>
 # AWS Secret Access Key: <backup-admin-secret>
 # Default region name:   fra1
@@ -157,8 +157,12 @@ aws configure --profile do-admin
 
 ```bash
 cd /path/to/sito-savino
-./scripts/setup-backup-space.sh
+AWS_PROFILE=backup-admin ./scripts/setup-backup-space.sh
 ```
+
+Lo script non ha un profilo predefinito: senza `AWS_PROFILE` si ferma. Finito
+il setup, revoca la chiave `backup-admin` dal pannello e togli il profilo
+(`~/.aws/credentials`): ai workflow basta `backup-writer-limitata`.
 
 Questo script:
 - ✅ Crea il bucket `sito-savino-backups`
@@ -410,7 +414,7 @@ Lo script chiede interattivamente:
 
 ```bash
 # 1. Scarica il backup
-aws --profile savino-backups --endpoint-url https://fra1.digitaloceanspaces.com \
+aws --profile backup-admin --endpoint-url https://fra1.digitaloceanspaces.com \
     s3 cp s3://sito-savino-backups/db/2026/06/backup-2026-06-15T030000Z.sql.gz.gpg .
 
 # 2. Decifra
@@ -510,12 +514,23 @@ diventano mai "versioni precedenti": la vecchia regola
 giorni" erano per sempre. Dal 26/09/2026 `db/` ha `Expiration: 90 giorni`.
 
 ```bash
-aws --profile do-admin --endpoint-url https://fra1.digitaloceanspaces.com \
+aws --profile backup-admin --endpoint-url https://fra1.digitaloceanspaces.com \
     s3api get-bucket-lifecycle-configuration --bucket sito-savino-backups
 ```
 
 Dopo il primo giro utile (Spaces applica il lifecycle una volta al giorno)
 nessun oggetto di `db/` deve avere più di 91 giorni.
+
+> **Retention reale col versioning: non verificata.** Su S3, in un bucket
+> versionato `Expiration` non cancella: mette un *delete marker* e il dump
+> diventa versione precedente, tolta da `NoncurrentVersionExpiration` dopo
+> altri 90 giorni (quindi ~180 in tutto, con i marker che restano). La
+> documentazione di Spaces (S3 Compatibility, giugno 2026) dice solo
+> «time-based expiration and removing incomplete multipart uploads»: né il
+> comportamento sui bucket versionati né `ExpiredObjectDeleteMarker` sono
+> documentati, e lo script non li usa per non rischiare un `NotImplemented`.
+> Per saperlo: `s3api list-object-versions --prefix db/` e guardare se ci
+> sono versioni o marker più vecchi di 91 giorni.
 
 ### Trigger manuale dei workflow
 
