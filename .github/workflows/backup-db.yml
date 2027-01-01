@@ -90,10 +90,12 @@ jobs:
           MONTH=$(date -u -d "@${ADESSO}" +"%m")
           FILENAME="backup-${TIMESTAMP}.sql.gz.gpg"
           S3_PATH="db/${YEAR}/${MONTH}/${FILENAME}"
-          echo "timestamp=${TIMESTAMP}" >> "$GITHUB_OUTPUT"
-          echo "mese=${YEAR}-${MONTH}" >> "$GITHUB_OUTPUT"
-          echo "filename=${FILENAME}" >> "$GITHUB_OUTPUT"
-          echo "s3_path=${S3_PATH}" >> "$GITHUB_OUTPUT"
+          {
+            echo "timestamp=${TIMESTAMP}"
+            echo "mese=${YEAR}-${MONTH}"
+            echo "filename=${FILENAME}"
+            echo "s3_path=${S3_PATH}"
+          } >> "$GITHUB_OUTPUT"
           echo "📦 Backup file: ${FILENAME}"
           echo "📁 Destinazione: s3://${BUCKET_NAME}/${S3_PATH}"
 

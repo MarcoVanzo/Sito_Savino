@@ -102,8 +102,8 @@ jobs:
           sed -i 's/^          //' ~/.config/rclone/rclone.conf
 
           # Verifica che i remote funzionino
-          rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-prod OK" || { echo "❌ Remote do-prod fallito"; exit 1; }
-          rclone lsd "do-backup:${BACKUP_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-backup OK" || { echo "❌ Remote do-backup fallito"; exit 1; }
+          if rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote do-prod OK"; else echo "❌ Remote do-prod fallito"; exit 1; fi
+          if rclone lsd "do-backup:${BACKUP_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote do-backup OK"; else echo "❌ Remote do-backup fallito"; exit 1; fi
 
       # ---------------------------------------------------------------
       # 3. Conta file sorgente (pre-sync)
@@ -396,8 +396,8 @@ jobs:
 
           sed -i 's/^          //' ~/.config/rclone/rclone.conf
 
-          rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-prod OK" || { echo "❌ Remote do-prod fallito"; exit 1; }
-          rclone lsd "r2:${R2_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote r2 OK" || { echo "❌ Remote r2 fallito"; exit 1; }
+          if rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote do-prod OK"; else echo "❌ Remote do-prod fallito"; exit 1; fi
+          if rclone lsd "r2:${R2_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote r2 OK"; else echo "❌ Remote r2 fallito"; exit 1; fi
 
       # `--ignore-existing` non è un'ottimizzazione: con la regola di lock
       # attiva, riscrivere un file già copiato viene RIFIUTATO, e senza questa
