@@ -80,9 +80,13 @@ jobs:
       - name: Genera naming backup
         id: naming
         run: |
-          TIMESTAMP=$(date -u +"%Y-%m-%dT%H%M%SZ")
-          YEAR=$(date -u +"%Y")
-          MONTH=$(date -u +"%m")
+          # Un solo istante per nome, cartella e mese: tre `date` separati, a
+          # cavallo della mezzanotte di fine mese, mettevano il dump del 31
+          # nella cartella (e nel mensile) del mese dopo.
+          ADESSO=$(date -u +%s)
+          TIMESTAMP=$(date -u -d "@${ADESSO}" +"%Y-%m-%dT%H%M%SZ")
+          YEAR=$(date -u -d "@${ADESSO}" +"%Y")
+          MONTH=$(date -u -d "@${ADESSO}" +"%m")
           FILENAME="backup-${TIMESTAMP}.sql.gz.gpg"
           S3_PATH="db/${YEAR}/${MONTH}/${FILENAME}"
           echo "timestamp=${TIMESTAMP}" >> "$GITHUB_OUTPUT"
