@@ -26,6 +26,7 @@ trait EseguePassiDeiWorkflow
         $this->s3 = sys_get_temp_dir().'/s3-finto-'.bin2hex(random_bytes(6));
         File::ensureDirectoryExists($this->s3);
         touch($this->s3.'/.chiamate');
+        File::ensureDirectoryExists($this->s3.'/.lavoro');
     }
 
     protected function tearDown(): void
@@ -66,7 +67,9 @@ trait EseguePassiDeiWorkflow
         $uscite = tempnam(sys_get_temp_dir(), 'github-output-');
         file_put_contents($script, $this->scriptDelPasso($workflow, $job, $passo));
 
-        $processo = new Process(['bash', $script], null, [
+        // La cartella di lavoro del runner: i file che il passo scarica non
+        // finiscono nel repository.
+        $processo = new Process(['bash', $script], isset($this->s3) ? $this->s3.'/.lavoro' : sys_get_temp_dir(), [
             'PATH' => base_path('tests/Fixtures/Workflows/bin').':'.getenv('PATH'),
             'FAKE_S3' => $this->s3 ?? sys_get_temp_dir(),
             'GITHUB_OUTPUT' => $uscite,

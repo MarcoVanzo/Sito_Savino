@@ -50,9 +50,9 @@ class DimensioneDelDumpTest extends TestCase
     {
         // Ieri piccolo (il confronto passa), un dump vecchio e grande
         // ricaricato dopo: letto come precedente farebbe fallire il passo.
-        $this->mettiNelBucket(self::BUCKET, 'db/2027/01/backup-2027-01-01T030000Z.sql.gz.gpg', str_repeat('x', 5000), 1798850000);
-        $this->mettiNelBucket(self::BUCKET, 'db/2026/11/backup-2026-11-01T030000Z.sql.gz.gpg', str_repeat('x', 50000), 1798860000);
-        $this->mettiNelBucket(self::BUCKET, self::OGGI, str_repeat('x', 5000), 1798855000);
+        $this->mettiNelBucket(self::BUCKET, 'db/2027/01/backup-2027-01-01T030000Z.sql.gz.gpg', str_repeat('x', 5000), '2027-01-01 03:05:00');
+        $this->mettiNelBucket(self::BUCKET, 'db/2026/11/backup-2026-11-01T030000Z.sql.gz.gpg', str_repeat('x', 50000), '2027-01-02 02:00:00');
+        $this->mettiNelBucket(self::BUCKET, self::OGGI, str_repeat('x', 5000), '2027-01-02 03:05:00');
 
         $esito = $this->confronta(5000);
 
