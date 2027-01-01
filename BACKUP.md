@@ -57,7 +57,7 @@ conformità è in fondo ([Conformità allo standard](#conformità-allo-standard)
 | **Chiave limitata + versioning** (Spaces) | Dal 31/12/2026 i workflow usano `backup-writer-limitata`, che vede solo `sito-savino-backups`: una chiave rubata non tocca gli altri bucket. Il versioning tiene le versioni sovrascritte | **Nessuna bucket policy**: DigitalOcean non ammette chiavi limitate su un bucket con policy. Chi ha la chiave può cancellare e sovrascrivere su Spaces: la copia non cancellabile è su R2 |
 | **Bucket lock** (Cloudflare R2) | Cancellazione *e* sovrascrittura, per la durata della retention, chiunque sia a chiedere | Va configurato una volta sola sul bucket (vedi sotto); finché i segreti `R2_*` non ci sono, la copia non parte |
 | **Cifratura GPG** | Lettura: i dump sono illeggibili senza passphrase | Se si perde la passphrase si perdono i backup: sta nei secret GitHub e va tenuta anche altrove |
-| **Verifica del restore** | Backup che esistono ma non si ripristinano | Vedi `verifica-restore.yml`: gira ogni lunedì e apre una issue se l'ultimo dump non torna su |
+| **Verifica del restore** | Backup che esistono ma non si ripristinano | Vedi `verifica-restore.yml`: gira ogni lunedì e apre una issue se l'ultimo dump non torna su o se l'ultimo mensile non si decifra |
 | **Confronto col giorno prima** | Dump riusciti ma monchi (tabelle perse, permessi ridotti) | `backup-db.yml`, passo «Confronta la dimensione…»: sotto il 50% del dump precedente il run diventa rosso e apre la issue, a backup già caricato. Un calo vero (pulizia di tabelle grandi) lo fa scattare una volta |
 
 > Su DO Spaces il versioning è dichiarato dallo script di setup, ma DigitalOcean
@@ -198,6 +198,9 @@ Vai su **GitHub → Repository → Settings → Secrets and variables → Action
 | `BACKUP_GPG_PASSPHRASE` | Una passphrase lunga e complessa (min 32 caratteri) |
 | `DO_BACKUP_SPACES_KEY` | Access Key della key `backup-writer-limitata` |
 | `DO_BACKUP_SPACES_SECRET` | Secret Key della key `backup-writer-limitata` |
+| `BACKUP_DO_DB_TOKEN` | Token DO (scope database read+update) per aprire e chiudere le Trusted Sources al runner |
+| `STATO_BACKUP_TOKEN` | Token per `/api/stato-backup` (il sito ne conosce solo lo sha256, vedi sotto) |
+| `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Copia e verifica su R2 (vedi «Bucket lock»); senza, la copia fuori sede non parte |
 
 #### Utente del dump
 
@@ -494,13 +497,15 @@ passa dalle chiavi di Spaces. Dopo ogni esecuzione di `setup-backup-space.sh`
 (che lo controlla anche da sé):
 
 ```bash
-# Tutti e tre DEVONO rispondere 403
+# Tutti DEVONO rispondere 403
 curl -s -o /dev/null -w '%{http_code}\n' -X PUT --data prova \
     https://sito-savino-backups.fra1.digitaloceanspaces.com/prova-anonima.txt
 curl -s -o /dev/null -w '%{http_code}\n' \
     'https://sito-savino-backups.fra1.digitaloceanspaces.com/?list-type=2'
-curl -s -o /dev/null -w '%{http_code}\n' \
-    https://sito-savino-backups.fra1.digitaloceanspaces.com/db/.keep
+for k in db/.keep media/.keep checksums/.keep; do
+  curl -s -o /dev/null -w "%{http_code} $k\n" \
+    "https://sito-savino-backups.fra1.digitaloceanspaces.com/$k"
+done
 ```
 
 Un `200` su uno qualsiasi vuol dire che il bucket è aperto: controllare ACL
