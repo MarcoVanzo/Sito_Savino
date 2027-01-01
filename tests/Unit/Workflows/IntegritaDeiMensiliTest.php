@@ -5,6 +5,7 @@ namespace Tests\Unit\Workflows;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Process\Process;
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 /**
@@ -71,6 +72,55 @@ class IntegritaDeiMensiliTest extends TestCase
     }
 
     #[Test]
+    public function il_mensile_del_mese_scorso_basta_il_primo_del_mese(): void
+    {
+        $this->mensile('2026-12', "-- Dump completed on 2026-12-01\n");
+
+        $this->assertSame(0, $this->verifica(['OROLOGIO' => '1798761605'])['esito']);
+    }
+
+    #[Test]
+    public function un_mensile_di_mesi_fa_vuol_dire_che_non_se_ne_creano_piu(): void
+    {
+        $this->mensile('2026-10', "-- Dump completed on 2026-10-01\n");
+
+        $esito = $this->verifica();
+
+        $this->assertSame(1, $esito['esito']);
+        $this->assertStringContainsString('non si stanno creando', $esito['output']);
+    }
+
+    #[Test]
+    public function un_elenco_fallito_non_passa_per_bucket_senza_mensili(): void
+    {
+        $this->mensile('2027-01', "-- Dump completed on 2027-01-01\n");
+
+        $esito = $this->verifica(['LS_GUASTO' => '1']);
+
+        $this->assertNotSame(0, $esito['esito']);
+        $this->assertStringNotContainsString('Nessun mensile', $esito['output']);
+    }
+
+    #[Test]
+    public function il_mensile_si_verifica_anche_se_il_ripristino_e_fallito(): void
+    {
+        $passi = array_column(Yaml::parseFile(base_path('.github/workflows/verifica-restore.yml'))['jobs']['verifica']['steps'], null, 'id');
+
+        $this->assertMatchesRegularExpression('/!\s*cancelled\(\)|always\(\)/', (string) ($passi['mensile']['if'] ?? ''));
+    }
+
+    #[Test]
+    public function con_il_prefisso_vuoto_il_passo_lo_dice(): void
+    {
+        File::ensureDirectoryExists($this->s3.'/'.self::BUCKET.'/db');
+
+        $esito = $this->verifica();
+
+        $this->assertSame(1, $esito['esito']);
+        $this->assertStringContainsString('Nessun mensile', $esito['output']);
+    }
+
+    #[Test]
     public function senza_mensili_il_passo_lo_dice(): void
     {
         $this->mettiNelBucket(self::BUCKET, 'db-mensili/.keep', '');
@@ -104,14 +154,21 @@ class IntegritaDeiMensiliTest extends TestCase
         return $chiave;
     }
 
-    /** @return array{esito: int, output: string, uscite: array<string, string>} */
-    private function verifica(): array
+    /**
+     * Di norma il 2 gennaio 2027.
+     *
+     * @param  array<string, string>  $ambiente
+     * @return array{esito: int, output: string, uscite: array<string, string>}
+     */
+    private function verifica(array $ambiente = []): array
     {
         return $this->eseguiIlPasso('verifica-restore.yml', 'verifica', 'mensile', [
             'BUCKET' => self::BUCKET,
             'ENDPOINT' => 'https://spaces.invalid',
             'GPG_PASSPHRASE' => self::PASSPHRASE,
             'GNUPGHOME' => $this->gnupg,
+            'OROLOGIO' => '1798858800',
+            ...$ambiente,
         ]);
     }
 }

@@ -273,6 +273,9 @@ jobs:
       # ---------------------------------------------------------------
       - name: Verifica l'ultimo mensile
         id: mensile
+        # Anche se il ripristino del giornaliero è fallito: il mensile è una
+        # copia diversa e quella settimana resterebbe non verificato.
+        if: ${{ !cancelled() }}
         env:
           AWS_ACCESS_KEY_ID: ${{ matrix.fonte == 'r2' && secrets.R2_ACCESS_KEY_ID || secrets.DO_BACKUP_SPACES_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ matrix.fonte == 'r2' && secrets.R2_SECRET_ACCESS_KEY || secrets.DO_BACKUP_SPACES_SECRET }}
@@ -289,6 +292,16 @@ jobs:
             | tail -1 || true)
           if [ -z "$CHIAVE" ]; then
             echo "❌ Nessun mensile in s3://${BUCKET}/db-mensili/"
+            exit 1
+          fi
+
+          # Del mese in corso o di quello prima (il primo del mese, prima del
+          # backup delle 03:00, l'ultimo è ancora del mese scorso). Più vecchio
+          # vuol dire che i mensili hanno smesso di nascere.
+          MESE=$(cut -d/ -f2 <<< "$CHIAVE")
+          PRIMO_AMMESSO=$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)
+          if [[ "$MESE" < "$PRIMO_AMMESSO" ]]; then
+            echo "❌ L'ultimo mensile è del ${MESE}: i mensili non si stanno creando."
             exit 1
           fi
 
