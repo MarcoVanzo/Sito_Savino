@@ -348,8 +348,12 @@ jobs:
 
           PRESENTI=$(elenca "$PREFISSO" | grep -c '\.sql\.gz\.gpg$' || true)
 
+          # Prima il checksum, poi il dump: il mensile «c'è» quando c'è il
+          # dump, e se la seconda copia fallisce il giorno dopo si riparte da
+          # capo. Nell'ordine inverso un dump rimasto senza `.sha256` restava
+          # così per tutto il mese, e il passo su R2 falliva ogni giorno.
           if [ "$PRESENTI" -eq 0 ]; then
-            for SUFFISSO in "" ".sha256"; do
+            for SUFFISSO in ".sha256" ""; do
               aws s3api copy-object \
                 --bucket "${BUCKET_NAME}" \
                 --copy-source "${BUCKET_NAME}/${S3_PATH}${SUFFISSO}" \
@@ -361,10 +365,16 @@ jobs:
             echo "📅 Copia mensile ${MESE} già presente."
           fi
 
-          # Rilettura: il mensile del mese c'è e non è vuoto.
-          DIMENSIONE=$(elenca "$PREFISSO" | awk '/\.sql\.gz\.gpg$/ {print $3; exit}')
+          # Rilettura: il mensile del mese c'è, non è vuoto e ha il suo checksum.
+          ELENCO=$(elenca "$PREFISSO")
+          DUMP=$(awk '/\.sql\.gz\.gpg$/ {print $4; exit}' <<< "$ELENCO")
+          DIMENSIONE=$(awk '/\.sql\.gz\.gpg$/ {print $3; exit}' <<< "$ELENCO")
           if [ -z "$DIMENSIONE" ] || [ "$DIMENSIONE" -lt 500 ]; then
             echo "❌ Copia mensile ${MESE} assente o troppo piccola (size: ${DIMENSIONE:-0})"
+            exit 1
+          fi
+          if ! awk -v k="${DUMP}.sha256" '$4 == k {found=1} END {exit !found}' <<< "$ELENCO"; then
+            echo "❌ Copia mensile ${MESE}: ${DUMP} non ha il suo .sha256 (BACKUP.md, Conservazione)."
             exit 1
           fi
           echo "✅ Copia mensile ${MESE} verificata (${DIMENSIONE} bytes)."
