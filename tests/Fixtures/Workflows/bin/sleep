@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# sleep finto: i test non aspettano.
+exit 0

@@ -132,7 +132,10 @@ jobs:
           echo "CLUSTER_ID=${CLUSTER_ID}" >> "$GITHUB_ENV"
 
           echo "🔓 Aggiungo ${RUNNER_IP} alle Trusted Sources del cluster..."
-          doctl databases firewalls append "$CLUSTER_ID" --rule "ip_addr:${RUNNER_IP}"
+          # `doctl` stampa l'elenco intero delle Trusted Sources (IP di
+          # sviluppo, UUID del cluster): il repository è pubblico, e con lui i
+          # log. Gli errori restano su stderr.
+          doctl databases firewalls append "$CLUSTER_ID" --rule "ip_addr:${RUNNER_IP}" > /dev/null
 
           # Attesa propagazione della regola prima di connettersi
           sleep 20
@@ -552,7 +555,8 @@ jobs:
           # La rimozione richiede l'UUID via flag --uuid (non posizionale).
           # Niente masking dell'errore: se fallisce, lo step deve fallire —
           # un IP rimasto whitelistato è un rischio da far emergere.
-          doctl databases firewalls remove "$CLUSTER_ID" --uuid "$RULE_UUID"
+          # Come all'apertura: l'elenco che `doctl` stampa non va nei log.
+          doctl databases firewalls remove "$CLUSTER_ID" --uuid "$RULE_UUID" > /dev/null
           echo "🔒 IP ${RUNNER_IP} rimosso dalle Trusted Sources."
 
       # ---------------------------------------------------------------

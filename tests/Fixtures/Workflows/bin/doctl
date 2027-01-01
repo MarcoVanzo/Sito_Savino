@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# doctl finto: un cluster `sito-savino-db` con due IP di sviluppo fra le
+# Trusted Sources. `firewalls append/remove` stampano l'elenco intero, come
+# il doctl vero: è quello che non deve finire nei log pubblici.
+echo "doctl $*" >> "${FAKE_S3:-/dev/null}/.chiamate" 2>/dev/null
+elenco() {
+  echo "UUID                                    ClusterUUID                             Type       Value"
+  echo "aaaaaaaa-0000-0000-0000-000000000001    cccccccc-1111-2222-3333-444444444444    ip_addr    203.0.113.77"
+  echo "aaaaaaaa-0000-0000-0000-000000000002    cccccccc-1111-2222-3333-444444444444    ip_addr    198.51.100.23"
+  [ -n "${RUNNER_IP:-}" ] && echo "aaaaaaaa-0000-0000-0000-000000000003    cccccccc-1111-2222-3333-444444444444    ip_addr    ${RUNNER_IP}"
+}
+case "$1 $2 ${3:-}" in
+  "databases list "*) echo "cccccccc-1111-2222-3333-444444444444    sito-savino-db" ;;
+  "databases firewalls append") elenco ;;
+  "databases firewalls list") echo "[{\"uuid\":\"aaaaaaaa-0000-0000-0000-000000000003\",\"type\":\"ip_addr\",\"value\":\"${RUNNER_IP}\"}]" ;;
+  "databases firewalls remove") elenco | grep -v "${RUNNER_IP}" ;;
+  *) echo "doctl finto: comando non gestito: $*" >&2; exit 2 ;;
+esac

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# curl finto: l'IP pubblico del runner.
+echo "192.0.2.10"
