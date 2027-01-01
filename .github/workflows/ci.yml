@@ -119,6 +119,17 @@ jobs:
       - name: PHP Lint
         run: find app/ -name "*.php" -print0 | xargs -0 -n1 php -l
 
+      # Workflow e script di shell: i backup e il deploy girano lì dentro, e
+      # nessun altro controllo li legge. actionlint passa anche gli script
+      # `run:` a shellcheck; l'immagine è fissata per digest come le action di
+      # terze parti. shellcheck è già sul runner.
+      - name: Lint di workflow e script (actionlint, shellcheck)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -color=false
+          git ls-files -z '*.sh' | xargs -0 shellcheck
+
       # Code style — verifica conformità con Laravel Pint
       - name: Check code style (Pint)
         run: vendor/bin/pint --test
