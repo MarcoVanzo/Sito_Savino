@@ -494,6 +494,51 @@ jobs:
           echo "🔒 Mensili su R2 verificati: $(wc -l < "$LAVORO/dump.tsv" | tr -d ' ') (copiati ora: ${COPIATI})."
 
       # ---------------------------------------------------------------
+      # 6-quater-bis. Dimensione confrontata col backup precedente
+      #     Un dump riuscito ma molto più piccolo del giorno prima (tabelle
+      #     perse, utente senza permessi su parte dello schema) passava la
+      #     soglia dei 500 byte e risultava verde. Il controllo sta dopo le
+      #     copie: il backup resta dov'è, il run diventa rosso e apre l'issue.
+      # ---------------------------------------------------------------
+      - name: Confronta la dimensione col backup precedente
+        id: confronto
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DO_BACKUP_SPACES_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DO_BACKUP_SPACES_SECRET }}
+          AWS_DEFAULT_REGION: ${{ env.SPACES_REGION }}
+          S3_PATH: ${{ steps.naming.outputs.s3_path }}
+          DIMENSIONE: ${{ steps.dump.outputs.file_size }}
+          # Percentuale minima rispetto al dump precedente.
+          SOGLIA_PERCENTO: '50'
+        run: |
+          set -euo pipefail
+
+          # Codice 1 = prefisso vuoto; gli altri sono errori veri.
+          ELENCO=$(aws s3 ls "s3://${BUCKET_NAME}/db/" --recursive \
+            --endpoint-url "${SPACES_ENDPOINT}") || [ $? -eq 1 ]
+
+          # Il precedente per nome (il timestamp UTC ordina), escluso il dump
+          # appena caricato: la data di caricamento non conta.
+          PRECEDENTE=$(awk -v attuale="$S3_PATH" \
+            '$4 ~ /\.sql\.gz\.gpg$/ && $4 < attuale {print $4, $3}' <<< "$ELENCO" \
+            | sort | tail -1 || true)
+
+          if [ -z "$PRECEDENTE" ]; then
+            echo "ℹ️ Nessun backup precedente con cui confrontare."
+            exit 0
+          fi
+
+          CHIAVE_PRECEDENTE=${PRECEDENTE% *}
+          DIMENSIONE_PRECEDENTE=${PRECEDENTE##* }
+          if [ $((DIMENSIONE * 100)) -lt $((DIMENSIONE_PRECEDENTE * SOGLIA_PERCENTO)) ]; then
+            echo "❌ Dump di ${DIMENSIONE} byte, meno del ${SOGLIA_PERCENTO}% del precedente (${CHIAVE_PRECEDENTE}, ${DIMENSIONE_PRECEDENTE} byte)."
+            echo "   Il backup è stato caricato e resta: controllare il contenuto del dump."
+            exit 1
+          fi
+
+          echo "✅ Dimensione coerente col precedente (${DIMENSIONE} byte contro ${DIMENSIONE_PRECEDENTE})."
+
+      # ---------------------------------------------------------------
       # 6-quinquies. Stato pubblico (/api/stato-backup, STANDARD §5)
       #     Anche su errore: registra le copie rilette, quelle mancanti
       #     fanno invecchiare lo stato fino al rosso (§6).
