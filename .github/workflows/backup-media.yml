@@ -241,18 +241,25 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.DO_BACKUP_SPACES_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.DO_BACKUP_SPACES_SECRET }}
           AWS_DEFAULT_REGION: ${{ env.BACKUP_REGION }}
+          # Anno e mese dall'istante del manifest, non da un altro `date`: a
+          # cavallo della mezzanotte di fine mese il manifest del 31 finiva
+          # nella cartella del mese dopo.
+          TIMESTAMP: ${{ steps.manifest.outputs.timestamp }}
+          MANIFEST_FILE: ${{ steps.manifest.outputs.manifest_file }}
         run: |
-          YEAR=$(date -u +"%Y")
-          MONTH=$(date -u +"%m")
+          set -euo pipefail
+          : "${TIMESTAMP:?manca il timestamp del manifest}"
+          YEAR=${TIMESTAMP:0:4}
+          MONTH=${TIMESTAMP:5:2}
 
           aws s3 cp \
-            "${{ steps.manifest.outputs.manifest_file }}" \
-            "s3://${BACKUP_BUCKET}/media/_manifests/${YEAR}/${MONTH}/${{ steps.manifest.outputs.manifest_file }}" \
+            "${MANIFEST_FILE}" \
+            "s3://${BACKUP_BUCKET}/media/_manifests/${YEAR}/${MONTH}/${MANIFEST_FILE}" \
             --endpoint-url "${BACKUP_ENDPOINT}"
 
           aws s3 cp \
             rclone-sync.log \
-            "s3://${BACKUP_BUCKET}/media/_logs/${YEAR}/${MONTH}/sync-${{ steps.manifest.outputs.timestamp }}.log" \
+            "s3://${BACKUP_BUCKET}/media/_logs/${YEAR}/${MONTH}/sync-${TIMESTAMP}.log" \
             --endpoint-url "${BACKUP_ENDPOINT}"
 
           echo "✅ Manifest e log caricati."
