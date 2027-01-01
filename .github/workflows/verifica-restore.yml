@@ -123,14 +123,18 @@ jobs:
         run: |
           set -eo pipefail
 
-          # I nomi contengono il timestamp in UTC, quindi l'ordine alfabetico è
-          # anche quello cronologico.
-          CHIAVE=$(aws s3 ls "s3://${BUCKET}/db/" --recursive \
-            --endpoint-url "${ENDPOINT}" \
+          # I nomi contengono il timestamp in UTC, quindi l'ordine alfabetico
+          # delle chiavi è anche quello cronologico. Si ordina la chiave, non
+          # la riga: `aws s3 ls` comincia con la data di caricamento, e un dump
+          # vecchio ricaricato oggi passava per l'ultimo.
+          # `aws s3 ls` esce con 1 su un prefisso vuoto (gestito sotto col
+          # messaggio); gli altri codici sono errori veri e fermano il passo.
+          ELENCO=$(aws s3 ls "s3://${BUCKET}/db/" --recursive \
+            --endpoint-url "${ENDPOINT}") || [ $? -eq 1 ]
+          CHIAVE=$(awk '{print $4}' <<< "$ELENCO" \
             | grep -E '\.sql\.gz\.gpg$' \
             | sort \
-            | tail -1 \
-            | awk '{print $4}')
+            | tail -1 || true)
 
           if [ -z "$CHIAVE" ]; then
             echo "❌ Nessun backup trovato in s3://${BUCKET}/db/"
