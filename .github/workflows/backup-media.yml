@@ -253,8 +253,10 @@ jobs:
           echo "✅ Manifest e log caricati."
 
       # Stato pubblico (/api/stato-backup): la copia su Spaces è finita.
+      # `always()`: senza, GitHub aggiunge `success()` e un upload del manifest
+      # fallito dopo una copia riuscita lascerebbe invecchiare la data.
       - name: Aggiorna lo stato pubblico dei backup
-        if: steps.copia_spaces.outcome == 'success'
+        if: always() && steps.copia_spaces.outcome == 'success'
         continue-on-error: true
         env:
           STATO_BACKUP_TOKEN: ${{ secrets.STATO_BACKUP_TOKEN }}
