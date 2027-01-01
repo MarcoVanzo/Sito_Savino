@@ -265,11 +265,56 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # ---------------------------------------------------------------
+      # 5-bis. L'ultimo mensile si apre ancora
+      #     I mensili restano un anno (su R2 bloccati) e nessuno li riapriva:
+      #     un mensile rotto si scopriva solo il giorno in cui serviva.
+      #     Checksum, decifratura e riga di chiusura, senza ripristinarlo.
+      # ---------------------------------------------------------------
+      - name: Verifica l'ultimo mensile
+        id: mensile
+        env:
+          AWS_ACCESS_KEY_ID: ${{ matrix.fonte == 'r2' && secrets.R2_ACCESS_KEY_ID || secrets.DO_BACKUP_SPACES_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ matrix.fonte == 'r2' && secrets.R2_SECRET_ACCESS_KEY || secrets.DO_BACKUP_SPACES_SECRET }}
+          GPG_PASSPHRASE: ${{ secrets.BACKUP_GPG_PASSPHRASE }}
+        run: |
+          set -eo pipefail
+
+          # Codice 1 = prefisso vuoto, gestito sotto col messaggio.
+          ELENCO=$(aws s3 ls "s3://${BUCKET}/db-mensili/" --recursive \
+            --endpoint-url "${ENDPOINT}") || [ $? -eq 1 ]
+          CHIAVE=$(awk '{print $4}' <<< "$ELENCO" \
+            | grep -E '\.sql\.gz\.gpg$' \
+            | sort \
+            | tail -1 || true)
+          if [ -z "$CHIAVE" ]; then
+            echo "❌ Nessun mensile in s3://${BUCKET}/db-mensili/"
+            exit 1
+          fi
+
+          mkdir -p mensile
+          NOME=$(basename "$CHIAVE")
+          aws s3 cp "s3://${BUCKET}/${CHIAVE}" "mensile/${NOME}" --endpoint-url "${ENDPOINT}"
+          aws s3 cp "s3://${BUCKET}/${CHIAVE}.sha256" "mensile/${NOME}.sha256" --endpoint-url "${ENDPOINT}"
+          (cd mensile && sha256sum -c "${NOME}.sha256")
+
+          if ! gpg --batch --yes --quiet \
+                --passphrase-fd 3 \
+                --decrypt "mensile/${NOME}" 3<<< "$GPG_PASSPHRASE" \
+              | gunzip \
+              | tail -5 \
+              | grep -q "Dump completed"; then
+            echo "❌ Il mensile ${CHIAVE} non si decifra o è troncato."
+            exit 1
+          fi
+          echo "chiave=${CHIAVE}" >> "$GITHUB_OUTPUT"
+          echo "✅ Mensile ${CHIAVE} integro."
+
+      # ---------------------------------------------------------------
       # 6. Pulizia
       # ---------------------------------------------------------------
       - name: Cleanup
         if: always()
-        run: rm -f ./*.sql.gz.gpg ./*.sha256 dump.sql
+        run: rm -rf ./*.sql.gz.gpg ./*.sha256 dump.sql mensile
 
       # Stato pubblico (/api/stato-backup): l'esito di questa copia, anche
       # quando è fallita (§6: una prova fallita fa rosso).
@@ -296,6 +341,7 @@ jobs:
           echo "  Tabelle:     ${{ steps.controllo.outputs.tabelle }}"
           echo "  Righe:       ${{ steps.controllo.outputs.riepilogo }}"
           echo "  Migrazione:  ${{ steps.controllo.outputs.ultima_migrazione }}"
+          echo "  Mensile:     ${{ steps.mensile.outputs.chiave }}"
           echo "============================================="
 
   # -----------------------------------------------------------------
