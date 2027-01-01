@@ -86,6 +86,7 @@ jobs:
           FILENAME="backup-${TIMESTAMP}.sql.gz.gpg"
           S3_PATH="db/${YEAR}/${MONTH}/${FILENAME}"
           echo "timestamp=${TIMESTAMP}" >> "$GITHUB_OUTPUT"
+          echo "mese=${YEAR}-${MONTH}" >> "$GITHUB_OUTPUT"
           echo "filename=${FILENAME}" >> "$GITHUB_OUTPUT"
           echo "s3_path=${S3_PATH}" >> "$GITHUB_OUTPUT"
           echo "📦 Backup file: ${FILENAME}"
@@ -334,10 +335,13 @@ jobs:
           AWS_DEFAULT_REGION: ${{ env.SPACES_REGION }}
           S3_PATH: ${{ steps.naming.outputs.s3_path }}
           FILENAME: ${{ steps.naming.outputs.filename }}
+          # Il mese del dump, non quello dell'orologio: un backup lanciato a
+          # mano alle 23:58 dell'ultimo giorno arriva qui dopo mezzanotte, e
+          # sarebbe diventato il mensile del mese dopo.
+          MESE: ${{ steps.naming.outputs.mese }}
         run: |
           set -euo pipefail
 
-          MESE=$(date -u +"%Y-%m")
           PREFISSO="db-mensili/${MESE}/"
 
           # `aws s3 ls` esce con 1 su un prefisso vuoto: il primo giorno del
