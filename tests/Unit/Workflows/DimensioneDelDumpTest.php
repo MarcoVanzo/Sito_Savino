@@ -3,6 +3,7 @@
 namespace Tests\Unit\Workflows;
 
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 /**
@@ -76,6 +77,20 @@ class DimensioneDelDumpTest extends TestCase
         $this->mettiNelBucket(self::BUCKET, self::OGGI, str_repeat('x', 4000));
 
         $this->assertNotSame(0, $this->confronta(4000, ['LS_GUASTO' => '1'])['esito']);
+    }
+
+    #[Test]
+    public function un_dump_sospetto_non_diventa_il_mensile(): void
+    {
+        $passi = array_column(Yaml::parseFile(base_path('.github/workflows/backup-db.yml'))['jobs']['backup']['steps'], null, 'id');
+        $ordine = array_flip(array_keys($passi));
+
+        // Prima dei mensili, che partono solo se il confronto è passato
+        // (nessun `if:` con always() o failure()).
+        foreach (['mensile', 'mensile_r2'] as $mensile) {
+            $this->assertLessThan($ordine[$mensile], $ordine['confronto']);
+            $this->assertDoesNotMatchRegularExpression('/always\(\)|failure\(\)|!\s*cancelled/', (string) ($passi[$mensile]['if'] ?? ''));
+        }
     }
 
     /**

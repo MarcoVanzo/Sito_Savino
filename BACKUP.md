@@ -58,7 +58,7 @@ conformità è in fondo ([Conformità allo standard](#conformità-allo-standard)
 | **Bucket lock** (Cloudflare R2) | Cancellazione *e* sovrascrittura, per la durata della retention, chiunque sia a chiedere | Va configurato una volta sola sul bucket (vedi sotto); finché i segreti `R2_*` non ci sono, la copia non parte |
 | **Cifratura GPG** | Lettura: i dump sono illeggibili senza passphrase | Se si perde la passphrase si perdono i backup: sta nei secret GitHub e va tenuta anche altrove |
 | **Verifica del restore** | Backup che esistono ma non si ripristinano | Vedi `verifica-restore.yml`: gira ogni lunedì e apre una issue se l'ultimo dump non torna su o se l'ultimo mensile non si decifra |
-| **Confronto col giorno prima** | Dump riusciti ma monchi (tabelle perse, permessi ridotti) | `backup-db.yml`, passo «Confronta la dimensione…»: sotto il 50% del dump precedente il run diventa rosso e apre la issue, a backup già caricato. Un calo vero (pulizia di tabelle grandi) lo fa scattare una volta |
+| **Confronto col giorno prima** | Dump riusciti ma monchi (tabelle perse, permessi ridotti) | `backup-db.yml`, passo «Confronta la dimensione…»: sotto il 50% del dump precedente il run diventa rosso e apre la issue, a backup già caricato (anche su R2) ma prima dei mensili: quel dump non diventa il mensile. Confronta col solo giorno prima: una perdita che dura fa rosso il primo giorno, un calo voluto (pulizia di tabelle grandi) una volta sola. `/api/stato-backup` non lo vede |
 
 > Su DO Spaces il versioning è dichiarato dallo script di setup, ma DigitalOcean
 > non offre né Object Lock né versioning con le garanzie di S3: non dare per
