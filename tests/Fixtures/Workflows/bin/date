@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# date finto: senza -d/-r, ogni chiamata avanza di un secondo da $OROLOGIO
+# (epoch); con -d/-r, o senza OROLOGIO, è il date del sistema.
+for a in "$@"; do case "$a" in -d|-r|--date=*|--reference=*) exec /bin/date "$@";; esac; done
+[ -n "${OROLOGIO:-}" ] || exec /bin/date "$@"
+n=$(cat "$OROLOGIO_CONTATORE" 2>/dev/null || echo 0); echo $((n + 1)) > "$OROLOGIO_CONTATORE"
+exec /bin/date -d "@$((OROLOGIO + n))" "$@"

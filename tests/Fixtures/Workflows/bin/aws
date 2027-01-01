@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# aws finto per i test dei workflow (tests/Unit/Workflows). Il bucket <b> è la
+# cartella $FAKE_S3/<b>; la data di un oggetto è quella del file (touch -d).
+# LS_GUASTO=1: gli elenchi falliscono con 254 (errore del servizio, come aws-cli v2).
+# FAIL_KEY=<regex>: copy-object/cp verso quelle chiavi falliscono con 254.
+# Ogni chiamata si aggiunge a $FAKE_S3/.chiamate.
+set -u
+echo "aws $*" >> "$FAKE_S3/.chiamate"
+arg() { local n=$1; shift; while [ $# -gt 0 ]; do [ "$1" = "$n" ] && { echo "$2"; return; }; shift; done; }
+fallisce() { [ -n "${FAIL_KEY:-}" ] && [[ "$1" =~ $FAIL_KEY ]]; }
+riga() { printf '%s %10s %s\n' "$(date -r "$1" '+%Y-%m-%d %H:%M:%S')" "$(stat -c %s "$1")" "$2"; }
+cmd="$1 $2"; shift 2
+case "$cmd" in
+  "s3 ls")
+    [ "${LS_GUASTO:-}" = 1 ] && { echo "An error occurred (ServiceUnavailable)" >&2; exit 254; }
+    url="$1"; p="${url#s3://}"; b="${p%%/*}"; pre=""; [[ "$p" == */* ]] && pre="${p#*/}"
+    d="$FAKE_S3/$b"; trovati=$(cd "$d" 2>/dev/null && find . -type f | sed 's|^\./||' | grep "^${pre}" | sort)
+    [ -n "$trovati" ] || exit 1
+    if [[ " $* " == *" --recursive "* ]]; then
+      for k in $trovati; do riga "$d/$k" "$k"; done
+    else
+      for k in $trovati; do r="${k#"$pre"}"; [[ "$r" == */* ]] && echo "                           PRE ${r%%/*}/"; done | sort -u
+      for k in $trovati; do r="${k#"$pre"}"; [[ "$r" == */* ]] || riga "$d/$k" "$r"; done
+    fi ;;
+  "s3 cp")
+    src="$1"; dst="$2"
+    if [[ "$src" == s3://* ]]; then p="${src#s3://}"; cp "$FAKE_S3/$p" "$dst"
+    else p="${dst#s3://}"; fallisce "${p#*/}" && { echo "upload failed" >&2; exit 254; }; mkdir -p "$(dirname "$FAKE_S3/$p")"; cp "$src" "$FAKE_S3/$p"; fi ;;
+  "s3api copy-object")
+    b=$(arg --bucket "$@"); src=$(arg --copy-source "$@"); key=$(arg --key "$@")
+    fallisce "$key" && { echo "An error occurred (InternalError)" >&2; exit 254; }
+    mkdir -p "$FAKE_S3/$b/$(dirname "$key")"; cp "$FAKE_S3/$src" "$FAKE_S3/$b/$key" ;;
+  "s3api head-object")
+    b=$(arg --bucket "$@"); key=$(arg --key "$@")
+    [ -f "$FAKE_S3/$b/$key" ] || { echo "Not Found" >&2; exit 254; }
+    stat -c %s "$FAKE_S3/$b/$key" ;;
+  *) echo "aws finto: comando non gestito: $cmd" >&2; exit 2 ;;
+esac

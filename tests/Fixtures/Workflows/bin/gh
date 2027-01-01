@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# gh finto: `gh api … --jq <expr>` applica l'espressione a $GH_RISPOSTA (JSON).
+for a in "$@"; do [ "${prec:-}" = "--jq" ] && espr="$a"; prec="$a"; done
+printf '%s' "$GH_RISPOSTA" | jq "$espr"
