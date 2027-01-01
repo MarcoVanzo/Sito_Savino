@@ -33,8 +33,9 @@ jobs:
     name: Dump, Encrypt & Upload
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Il job non scrive su GitHub: le issue le apre il job di notifica.
     permissions:
-      issues: write
+      contents: read
 
     # Esposti a livello di job perché il campo `if:` di uno step non vede il
     # context `secrets` (stesso motivo per cui `ci.yml` espone così SONAR_TOKEN).

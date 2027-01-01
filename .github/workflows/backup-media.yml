@@ -38,8 +38,9 @@ jobs:
     name: Sync Media Files
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # Il job non scrive su GitHub: le issue le apre il job di notifica.
     permissions:
-      issues: write
+      contents: read
 
     steps:
       # Solo lo script che aggiorna lo stato pubblico dei backup. Se non
@@ -337,8 +338,9 @@ jobs:
     needs: backup-media
     if: needs.backup-media.result == 'success'
     timeout-minutes: 180
+    # Il job non scrive su GitHub: le issue le apre il job di notifica.
     permissions:
-      issues: write
+      contents: read
 
     env:
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

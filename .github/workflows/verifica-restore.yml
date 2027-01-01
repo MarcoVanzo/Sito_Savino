@@ -41,8 +41,9 @@ jobs:
     name: Ripristina l'ultimo backup da ${{ matrix.fonte }} e controlla i dati
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Il job non scrive su GitHub: le issue le apre il job di notifica.
     permissions:
-      issues: write
+      contents: read
 
     # Una copia rotta non deve fermare la verifica dell'altra.
     strategy:
