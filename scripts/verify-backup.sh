@@ -49,18 +49,19 @@ TARGET_DATE="${1:-}"
 
 info "Ricerca backup nel bucket '$BUCKET_NAME'..."
 
+# `aws s3 ls` esce con 1 su un prefisso vuoto (gestito sotto col messaggio).
+# Si guarda solo la chiave: la riga comincia con la data di caricamento, che
+# ordinava per ultimo un dump vecchio ricaricato e faceva combaciare --date
+# con il giorno dell'upload invece che con quello del dump.
+ELENCO=$(aws_cmd s3 ls "s3://${BUCKET_NAME}/db/" --recursive) || [ $? -eq 1 ]
 if [ -n "$TARGET_DATE" ]; then
     info "Cerco backup per data: $TARGET_DATE"
-    BACKUP_FILE=$(aws_cmd s3 ls "s3://${BUCKET_NAME}/db/" --recursive \
-        | grep "$TARGET_DATE" \
-        | grep '\.sql\.gz\.gpg$' \
-        | sort | tail -1 | awk '{print $4}')
 else
     info "Cerco l'ultimo backup disponibile..."
-    BACKUP_FILE=$(aws_cmd s3 ls "s3://${BUCKET_NAME}/db/" --recursive \
-        | grep '\.sql\.gz\.gpg$' \
-        | sort | tail -1 | awk '{print $4}')
 fi
+BACKUP_FILE=$(awk -v giorno="$TARGET_DATE" \
+    '$4 ~ /\.sql\.gz\.gpg$/ && index($4, "/backup-" giorno) {print $4}' <<< "$ELENCO" \
+    | sort | tail -1 || true)
 
 if [ -z "$BACKUP_FILE" ]; then
     error "Nessun backup trovato!"
@@ -110,18 +111,20 @@ fi
 # --- Step 3: Decifratura ---
 info "Step 3/5 — Decifratura GPG..."
 
-read -s -p "Inserisci la passphrase GPG: " GPG_PASSPHRASE
+# -r: senza, una passphrase con una barra rovesciata arrivava a gpg storpiata.
+read -r -s -p "Inserisci la passphrase GPG: " GPG_PASSPHRASE
 echo ""
 
 DECRYPTED="${WORK_DIR}/${FILENAME%.gpg}"
 
-gpg --decrypt \
+# Dentro l'if: con `set -e` un gpg fallito fermava lo script prima del
+# messaggio. La passphrase passa da un descrittore, non dalla riga di comando
+# (visibile in `ps`).
+if gpg --decrypt \
     --batch \
-    --passphrase "$GPG_PASSPHRASE" \
+    --passphrase-fd 3 \
     --output "$DECRYPTED" \
-    "${WORK_DIR}/${FILENAME}" 2>/dev/null
-
-if [ $? -eq 0 ]; then
+    "${WORK_DIR}/${FILENAME}" 3<<< "$GPG_PASSPHRASE" 2>/dev/null; then
     ok "Decifratura completata: $(du -h "$DECRYPTED" | cut -f1)"
 else
     error "Decifratura fallita! Passphrase errata?"

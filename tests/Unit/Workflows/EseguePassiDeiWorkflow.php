@@ -95,6 +95,29 @@ trait EseguePassiDeiWorkflow
         ];
     }
 
+    /**
+     * Esegue uno script di `scripts/` con gli stessi programmi finti, dando
+     * `$input` sullo standard input (le risposte alle domande dello script).
+     *
+     * @param  list<string>  $argomenti
+     * @param  array<string, string>  $ambiente
+     * @return array{esito: int, output: string}
+     */
+    protected function eseguiLoScript(string $script, array $argomenti = [], string $input = '', array $ambiente = []): array
+    {
+        $processo = new Process(['bash', base_path('scripts/'.$script), ...$argomenti], $this->s3.'/.lavoro', [
+            'PATH' => base_path('tests/Fixtures/Workflows/bin').':'.getenv('PATH'),
+            'FAKE_S3' => $this->s3,
+            ...$ambiente,
+        ]);
+        $processo->setInput($input)->setTimeout(60)->run();
+
+        return [
+            'esito' => (int) $processo->getExitCode(),
+            'output' => $processo->getOutput().$processo->getErrorOutput(),
+        ];
+    }
+
     /** Mette un oggetto nel bucket finto, con la data di caricamento voluta. */
     protected function mettiNelBucket(string $bucket, string $chiave, string $contenuto, ?string $caricatoIl = null): void
     {

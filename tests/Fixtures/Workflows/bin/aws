@@ -9,6 +9,8 @@ echo "aws $*" >> "$FAKE_S3/.chiamate"
 arg() { local n=$1; shift; while [ $# -gt 0 ]; do [ "$1" = "$n" ] && { echo "$2"; return; }; shift; done; }
 fallisce() { [ -n "${FAIL_KEY:-}" ] && [[ "$1" =~ $FAIL_KEY ]]; }
 riga() { printf '%s %10s %s\n' "$(date -r "$1" '+%Y-%m-%d %H:%M:%S')" "$(stat -c %s "$1")" "$2"; }
+# Opzioni globali prima del comando (gli script locali: --profile, --endpoint-url).
+while [[ "${1:-}" == --* ]]; do shift 2; done
 cmd="$1 $2"; shift 2
 case "$cmd" in
   "s3 ls")
