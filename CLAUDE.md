@@ -285,7 +285,9 @@ Codice in `app/Services/Cev/`, test in `tests/Fixtures/Cev/`.
 - La nostra squadra si riconosce dal nome (`services.cev.nomi_della_societa`),
   non dal `TeamID`. Avversarie per nome esatto, create se mancano; loghi CEV no.
 - Portale irraggiungibile (5xx, timeout): `cev:sync` esce pulito e avvisa solo
-  dal terzo giro di fila (`GuastiDelPortaleCev`); gli altri errori subito.
+  dal dodicesimo giro di fila, poi ogni 24 (`GuastiDelPortaleCev`,
+  `services.cev.failure_alert_*`: il portale cade a tratti di ore e torna da
+  solo); gli altri errori subito.
 - Classifica: solo il girone della società. In pagina (`/stagione/cev`) gironi
   raggruppati per giornata; `games.phase` resta in inglese, tradotta in
   presentazione (`enums.game.phase`).
