@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# rclone finto: il bucket di produzione ha $RCLONE_FILE file (predefinito 3).
+# RCLONE_GUASTO=1: ogni comando fallisce come rclone senza rete o credenziali.
+if [ "${RCLONE_GUASTO:-}" = 1 ]; then echo "Failed to lsf: AccessDenied" >&2; exit 1; fi
+case "$1" in
+  lsf) for i in $(seq 1 "${RCLONE_FILE:-3}"); do echo "foto-$i.jpg"; done ;;
+  size) echo "{\"count\":${RCLONE_FILE:-3},\"bytes\":$(( ${RCLONE_FILE:-3} * 1000 ))}" ;;
+  *) echo "rclone finto: comando non gestito: $*" >&2; exit 2 ;;
+esac

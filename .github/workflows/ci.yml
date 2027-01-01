@@ -119,6 +119,17 @@ jobs:
       - name: PHP Lint
         run: find app/ -name "*.php" -print0 | xargs -0 -n1 php -l
 
+      # Workflow e script di shell: i backup e il deploy girano lì dentro, e
+      # nessun altro controllo li legge. actionlint passa anche gli script
+      # `run:` a shellcheck; l'immagine è fissata per digest come le action di
+      # terze parti. shellcheck è già sul runner.
+      - name: Lint di workflow e script (actionlint, shellcheck)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 \
+            -color=false
+          git ls-files -z '*.sh' | xargs -0 shellcheck
+
       # Code style — verifica conformità con Laravel Pint
       - name: Check code style (Pint)
         run: vendor/bin/pint --test
@@ -152,7 +163,7 @@ jobs:
       - name: Test SSR (HTML iniziale)
         run: |
           TZ=Europe/Rome node --max-old-space-size=160 bootstrap/ssr/ssr.js > ssr.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:13714/health && break; sleep 1; done
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:13714/health && break; sleep 1; done
           php vendor/phpunit/phpunit/phpunit --group ssr --fail-on-skipped
           if grep -E "Error|TypeError|ReferenceError" ssr.log; then echo "Errori nel server SSR"; exit 1; fi
 
@@ -247,15 +258,45 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     # Un deploy partito si lascia finire: quello dopo aspetta il suo turno.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
     steps:
+      # Il turno si ricontrolla qui, dentro il gruppo: questo job può restare
+      # in coda dietro un deploy in corso per minuti, e intanto su main può
+      # arrivare un altro commit. App Platform compilerebbe quello, prima dei
+      # suoi test. Vale anche per un «Re-run» del solo deploy, che riusa il
+      # turno calcolato alla prima esecuzione.
+      #
+      # Nel gruppo un deploy in corso non si annulla, ma resta un solo deploy
+      # in attesa: quello che arriva dopo prende il posto di quello che
+      # aspettava. Nel flusso normale chi arriva dopo è la run più recente, ed
+      # è giusto così. Per rilanciare a mano un deploy si usa «Re-run all jobs»
+      # sull'ultima run di main (ricalcola il turno): il «Re-run» del solo
+      # deploy di una run vecchia scalzerebbe quello in attesa di una run più
+      # nuova, e poi qui si farebbe da parte, lasciando main senza deploy.
+      - name: Ricontrolla il turno
+        id: turno
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUESTA: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          successive=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=30" \
+            --jq "[.workflow_runs[] | select(.run_number > ${QUESTA})] | length")
+          echo "successive=${successive}" >> "$GITHUB_OUTPUT"
+          if [ "$successive" -gt 0 ]; then
+            echo "::warning::Deploy lasciato alla run più recente di main (${successive} arrivate mentre questo era in coda)."
+          fi
+
       - name: Checkout codice
+        if: steps.turno.outputs.successive == '0'
         uses: actions/checkout@v7
 
       - name: Deploy su App Platform
+        if: steps.turno.outputs.successive == '0'
         uses: digitalocean/app_action/deploy@cc55bc9b848d25f9c1c9f831cf843fbab3fbfb15 # v2
         with:
           token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}

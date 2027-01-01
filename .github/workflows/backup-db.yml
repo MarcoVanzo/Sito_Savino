@@ -33,8 +33,9 @@ jobs:
     name: Dump, Encrypt & Upload
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Il job non scrive su GitHub: le issue le apre il job di notifica.
     permissions:
-      issues: write
+      contents: read
 
     # Esposti a livello di job perché il campo `if:` di uno step non vede il
     # context `secrets` (stesso motivo per cui `ci.yml` espone così SONAR_TOKEN).
@@ -80,14 +81,21 @@ jobs:
       - name: Genera naming backup
         id: naming
         run: |
-          TIMESTAMP=$(date -u +"%Y-%m-%dT%H%M%SZ")
-          YEAR=$(date -u +"%Y")
-          MONTH=$(date -u +"%m")
+          # Un solo istante per nome, cartella e mese: tre `date` separati, a
+          # cavallo della mezzanotte di fine mese, mettevano il dump del 31
+          # nella cartella (e nel mensile) del mese dopo.
+          ADESSO=$(date -u +%s)
+          TIMESTAMP=$(date -u -d "@${ADESSO}" +"%Y-%m-%dT%H%M%SZ")
+          YEAR=$(date -u -d "@${ADESSO}" +"%Y")
+          MONTH=$(date -u -d "@${ADESSO}" +"%m")
           FILENAME="backup-${TIMESTAMP}.sql.gz.gpg"
           S3_PATH="db/${YEAR}/${MONTH}/${FILENAME}"
-          echo "timestamp=${TIMESTAMP}" >> "$GITHUB_OUTPUT"
-          echo "filename=${FILENAME}" >> "$GITHUB_OUTPUT"
-          echo "s3_path=${S3_PATH}" >> "$GITHUB_OUTPUT"
+          {
+            echo "timestamp=${TIMESTAMP}"
+            echo "mese=${YEAR}-${MONTH}"
+            echo "filename=${FILENAME}"
+            echo "s3_path=${S3_PATH}"
+          } >> "$GITHUB_OUTPUT"
           echo "📦 Backup file: ${FILENAME}"
           echo "📁 Destinazione: s3://${BUCKET_NAME}/${S3_PATH}"
 
@@ -127,7 +135,10 @@ jobs:
           echo "CLUSTER_ID=${CLUSTER_ID}" >> "$GITHUB_ENV"
 
           echo "🔓 Aggiungo ${RUNNER_IP} alle Trusted Sources del cluster..."
-          doctl databases firewalls append "$CLUSTER_ID" --rule "ip_addr:${RUNNER_IP}"
+          # `doctl` stampa l'elenco intero delle Trusted Sources (IP di
+          # sviluppo, UUID del cluster): il repository è pubblico, e con lui i
+          # log. Gli errori restano su stderr.
+          doctl databases firewalls append "$CLUSTER_ID" --rule "ip_addr:${RUNNER_IP}" > /dev/null
 
           # Attesa propagazione della regola prima di connettersi
           sleep 20
@@ -309,6 +320,56 @@ jobs:
           echo "   con i permessi giusti può sovrascriverlo. Vedi BACKUP.md."
 
       # ---------------------------------------------------------------
+      # 6-bis-bis. Dimensione confrontata col backup precedente
+      #     Un dump riuscito ma molto più piccolo del giorno prima (tabelle
+      #     perse, utente senza permessi su parte dello schema) passava la
+      #     soglia dei 500 byte e risultava verde. Il controllo sta dopo le
+      #     copie giornaliere (il dump resta, il run diventa rosso e apre la
+      #     issue) e prima dei mensili: un dump sospetto non deve diventare
+      #     il mensile, bloccato un anno su R2. Il mensile lo farà il primo
+      #     backup buono dei giorni dopo. Il confronto è col solo dump
+      #     precedente: una perdita che dura fa rosso il primo giorno, non i
+      #     successivi.
+      # ---------------------------------------------------------------
+      - name: Confronta la dimensione col backup precedente
+        id: confronto
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DO_BACKUP_SPACES_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DO_BACKUP_SPACES_SECRET }}
+          AWS_DEFAULT_REGION: ${{ env.SPACES_REGION }}
+          S3_PATH: ${{ steps.naming.outputs.s3_path }}
+          DIMENSIONE: ${{ steps.dump.outputs.file_size }}
+          # Percentuale minima rispetto al dump precedente.
+          SOGLIA_PERCENTO: '50'
+        run: |
+          set -euo pipefail
+
+          # Codice 1 = prefisso vuoto; gli altri sono errori veri.
+          ELENCO=$(aws s3 ls "s3://${BUCKET_NAME}/db/" --recursive \
+            --endpoint-url "${SPACES_ENDPOINT}") || [ $? -eq 1 ]
+
+          # Il precedente per nome (il timestamp UTC ordina), escluso il dump
+          # appena caricato: la data di caricamento non conta.
+          PRECEDENTE=$(awk -v attuale="$S3_PATH" \
+            '$4 ~ /\.sql\.gz\.gpg$/ && $4 < attuale {print $4, $3}' <<< "$ELENCO" \
+            | sort | tail -1 || true)
+
+          if [ -z "$PRECEDENTE" ]; then
+            echo "ℹ️ Nessun backup precedente con cui confrontare."
+            exit 0
+          fi
+
+          CHIAVE_PRECEDENTE=${PRECEDENTE% *}
+          DIMENSIONE_PRECEDENTE=${PRECEDENTE##* }
+          if [ $((DIMENSIONE * 100)) -lt $((DIMENSIONE_PRECEDENTE * SOGLIA_PERCENTO)) ]; then
+            echo "❌ Dump di ${DIMENSIONE} byte, meno del ${SOGLIA_PERCENTO}% del precedente (${CHIAVE_PRECEDENTE}, ${DIMENSIONE_PRECEDENTE} byte)."
+            echo "   Il backup è stato caricato e resta: controllare il contenuto del dump."
+            exit 1
+          fi
+
+          echo "✅ Dimensione coerente col precedente (${DIMENSIONE} byte contro ${DIMENSIONE_PRECEDENTE})."
+
+      # ---------------------------------------------------------------
       # 6-ter. Copia mensile (docs/STANDARD_BACKUP_LOG.md §4: 12 mensili)
       #
       # Il primo backup riuscito di ogni mese (di norma quello del giorno 1)
@@ -334,22 +395,35 @@ jobs:
           AWS_DEFAULT_REGION: ${{ env.SPACES_REGION }}
           S3_PATH: ${{ steps.naming.outputs.s3_path }}
           FILENAME: ${{ steps.naming.outputs.filename }}
+          # Il mese del dump, non quello dell'orologio: un backup lanciato a
+          # mano alle 23:58 dell'ultimo giorno arriva qui dopo mezzanotte, e
+          # sarebbe diventato il mensile del mese dopo.
+          MESE: ${{ steps.naming.outputs.mese }}
         run: |
           set -euo pipefail
 
-          MESE=$(date -u +"%Y-%m")
           PREFISSO="db-mensili/${MESE}/"
 
           # `aws s3 ls` esce con 1 su un prefisso vuoto: il primo giorno del
-          # mese è il caso normale, non un errore.
+          # mese è il caso normale, non un errore. Gli altri codici (254 il
+          # servizio ha risposto male, 255 errore generico) fermano il passo:
+          # letti come «vuoto», facevano nascere un secondo mensile nello
+          # stesso mese, poi copiato su R2 e bloccato per un anno.
           elenca() {
-            aws s3 ls "s3://${BUCKET_NAME}/$1" --endpoint-url "${SPACES_ENDPOINT}" || true
+            aws s3 ls "s3://${BUCKET_NAME}/$1" --endpoint-url "${SPACES_ENDPOINT}" || [ $? -eq 1 ]
           }
 
-          PRESENTI=$(elenca "$PREFISSO" | grep -c '\.sql\.gz\.gpg$' || true)
+          # Prima l'elenco, poi il conteggio: con `set -e` un elenco fallito
+          # ferma qui, il `|| true` copre solo il `grep -c` senza righe.
+          ELENCO_DEL_MESE=$(elenca "$PREFISSO")
+          PRESENTI=$(grep -c '\.sql\.gz\.gpg$' <<< "$ELENCO_DEL_MESE" || true)
 
+          # Prima il checksum, poi il dump: il mensile «c'è» quando c'è il
+          # dump, e se la seconda copia fallisce il giorno dopo si riparte da
+          # capo. Nell'ordine inverso un dump rimasto senza `.sha256` restava
+          # così per tutto il mese, e il passo su R2 falliva ogni giorno.
           if [ "$PRESENTI" -eq 0 ]; then
-            for SUFFISSO in "" ".sha256"; do
+            for SUFFISSO in ".sha256" ""; do
               aws s3api copy-object \
                 --bucket "${BUCKET_NAME}" \
                 --copy-source "${BUCKET_NAME}/${S3_PATH}${SUFFISSO}" \
@@ -361,16 +435,23 @@ jobs:
             echo "📅 Copia mensile ${MESE} già presente."
           fi
 
-          # Rilettura: il mensile del mese c'è e non è vuoto.
-          DIMENSIONE=$(elenca "$PREFISSO" | awk '/\.sql\.gz\.gpg$/ {print $3; exit}')
+          # Rilettura: il mensile del mese c'è, non è vuoto e ha il suo checksum.
+          ELENCO=$(elenca "$PREFISSO")
+          DUMP=$(awk '/\.sql\.gz\.gpg$/ {print $4; exit}' <<< "$ELENCO")
+          DIMENSIONE=$(awk '/\.sql\.gz\.gpg$/ {print $3; exit}' <<< "$ELENCO")
           if [ -z "$DIMENSIONE" ] || [ "$DIMENSIONE" -lt 500 ]; then
             echo "❌ Copia mensile ${MESE} assente o troppo piccola (size: ${DIMENSIONE:-0})"
+            exit 1
+          fi
+          if ! awk -v k="${DUMP}.sha256" '$4 == k {found=1} END {exit !found}' <<< "$ELENCO"; then
+            echo "❌ Copia mensile ${MESE}: ${DUMP} non ha il suo .sha256 (BACKUP.md, Conservazione)."
             exit 1
           fi
           echo "✅ Copia mensile ${MESE} verificata (${DIMENSIONE} bytes)."
           echo "mese=${MESE}" >> "$GITHUB_OUTPUT"
 
-          MESI=$(elenca "db-mensili/" | grep -c ' PRE ' || true)
+          ELENCO_DEI_MESI=$(elenca "db-mensili/")
+          MESI=$(grep -c ' PRE ' <<< "$ELENCO_DEI_MESI" || true)
           echo "🗂️ Mesi conservati: ${MESI}"
           # Con la scadenza a 400 giorni ne restano 13 o 14 (12 mensili più
           # quello in corso, più uno che scade entro pochi giorni).
@@ -527,7 +608,8 @@ jobs:
           # La rimozione richiede l'UUID via flag --uuid (non posizionale).
           # Niente masking dell'errore: se fallisce, lo step deve fallire —
           # un IP rimasto whitelistato è un rischio da far emergere.
-          doctl databases firewalls remove "$CLUSTER_ID" --uuid "$RULE_UUID"
+          # Come all'apertura: l'elenco che `doctl` stampa non va nei log.
+          doctl databases firewalls remove "$CLUSTER_ID" --uuid "$RULE_UUID" > /dev/null
           echo "🔒 IP ${RUNNER_IP} rimosso dalle Trusted Sources."
 
       # ---------------------------------------------------------------

@@ -57,7 +57,8 @@ conformità è in fondo ([Conformità allo standard](#conformità-allo-standard)
 | **Chiave limitata + versioning** (Spaces) | Dal 31/12/2026 i workflow usano `backup-writer-limitata`, che vede solo `sito-savino-backups`: una chiave rubata non tocca gli altri bucket. Il versioning tiene le versioni sovrascritte | **Nessuna bucket policy**: DigitalOcean non ammette chiavi limitate su un bucket con policy. Chi ha la chiave può cancellare e sovrascrivere su Spaces: la copia non cancellabile è su R2 |
 | **Bucket lock** (Cloudflare R2) | Cancellazione *e* sovrascrittura, per la durata della retention, chiunque sia a chiedere | Va configurato una volta sola sul bucket (vedi sotto); finché i segreti `R2_*` non ci sono, la copia non parte |
 | **Cifratura GPG** | Lettura: i dump sono illeggibili senza passphrase | Se si perde la passphrase si perdono i backup: sta nei secret GitHub e va tenuta anche altrove |
-| **Verifica del restore** | Backup che esistono ma non si ripristinano | Vedi `verifica-restore.yml`: gira ogni lunedì e apre una issue se l'ultimo dump non torna su |
+| **Verifica del restore** | Backup che esistono ma non si ripristinano | Vedi `verifica-restore.yml`: gira ogni lunedì e apre una issue se l'ultimo dump non torna su o se l'ultimo mensile non si decifra |
+| **Confronto col giorno prima** | Dump riusciti ma monchi (tabelle perse, permessi ridotti) | `backup-db.yml`, passo «Confronta la dimensione…»: sotto il 50% del dump precedente il run diventa rosso e apre la issue, a backup già caricato (anche su R2) ma prima dei mensili: quel dump non diventa il mensile. Confronta col solo giorno prima: una perdita che dura fa rosso il primo giorno, un calo voluto (pulizia di tabelle grandi) una volta sola. `/api/stato-backup` non lo vede |
 
 > Su DO Spaces il versioning è dichiarato dallo script di setup, ma DigitalOcean
 > non offre né Object Lock né versioning con le garanzie di S3: non dare per
@@ -145,7 +146,7 @@ nulla.
 ### Step 2 — Configura AWS CLI locale
 
 ```bash
-aws configure --profile do-admin
+aws configure --profile backup-admin
 # AWS Access Key ID:     <backup-admin-access-key>
 # AWS Secret Access Key: <backup-admin-secret>
 # Default region name:   fra1
@@ -156,8 +157,12 @@ aws configure --profile do-admin
 
 ```bash
 cd /path/to/sito-savino
-./scripts/setup-backup-space.sh
+AWS_PROFILE=backup-admin ./scripts/setup-backup-space.sh
 ```
+
+Lo script non ha un profilo predefinito: senza `AWS_PROFILE` si ferma. Finito
+il setup, revoca la chiave `backup-admin` dal pannello e togli il profilo
+(`~/.aws/credentials`): ai workflow basta `backup-writer-limitata`.
 
 Questo script:
 - ✅ Crea il bucket `sito-savino-backups`
@@ -193,6 +198,9 @@ Vai su **GitHub → Repository → Settings → Secrets and variables → Action
 | `BACKUP_GPG_PASSPHRASE` | Una passphrase lunga e complessa (min 32 caratteri) |
 | `DO_BACKUP_SPACES_KEY` | Access Key della key `backup-writer-limitata` |
 | `DO_BACKUP_SPACES_SECRET` | Secret Key della key `backup-writer-limitata` |
+| `BACKUP_DO_DB_TOKEN` | Token DO (scope database read+update) per aprire e chiudere le Trusted Sources al runner |
+| `STATO_BACKUP_TOKEN` | Token per `/api/stato-backup` (il sito ne conosce solo lo sha256, vedi sotto) |
+| `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Copia e verifica su R2 (vedi «Bucket lock»); senza, la copia fuori sede non parte |
 
 #### Utente del dump
 
@@ -286,12 +294,16 @@ db-mensili/YYYY-MM/backup-YYYY-MM-DDTHHMMSSZ.sql.gz.gpg (+ .sha256)
 - Il prefisso **non** comincia con `db/`: non rientra nella regola
   `db-backup-retention-90days` e non entra nell'elenco da cui
   `verifica-restore.yml` prende l'ultimo dump.
-- Il passo rilegge il mensile del mese (dimensione > 500 byte) a ogni giro; se
-  manca o è vuoto il job fallisce e apre la issue `urgente`.
+- Il mese è quello del dump (passo «Genera naming»), non l'ora in cui gira il
+  passo: un backup lanciato alle 23:58 dell'ultimo giorno resta del suo mese.
+- Si copia prima il `.sha256` e poi il dump, così un mensile non resta mai senza
+  checksum (il passo su R2 lo scarica). Il passo rilegge il mensile del mese
+  (dimensione > 500 byte, `.sha256` presente) a ogni giro; se manca, è vuoto o
+  non ha il checksum, il job fallisce e apre la issue `urgente`.
 - **Pulizia**: il workflow non cancella i mensili. La scadenza è la regola lifecycle
   `db-mensili-retention-400days` di `scripts/setup-backup-space.sh` (12 mensili
-  più quello in corso, §4 dello standard: scadenza 13 mesi), da applicare a mano
-  una volta rilanciando lo script (vedi [Conservazione e lock](#conservazione-e-lock)).
+  più quello in corso, §4 dello standard: scadenza 13 mesi), applicata il
+  31/12/2026 rilanciando lo script (vedi [Conservazione e lock](#conservazione-e-lock)).
   Se risultano più di 14 mesi, il workflow scrive un avviso.
 - **Anche su R2**, passo «Copia dei mensili su Cloudflare R2»: stesso percorso nel
   bucket offsite. Il passo controlla gli ultimi 12 mesi più quello in corso, copia
@@ -405,7 +417,7 @@ Lo script chiede interattivamente:
 
 ```bash
 # 1. Scarica il backup
-aws --profile savino-backups --endpoint-url https://fra1.digitaloceanspaces.com \
+aws --profile backup-admin --endpoint-url https://fra1.digitaloceanspaces.com \
     s3 cp s3://sito-savino-backups/db/2026/06/backup-2026-06-15T030000Z.sql.gz.gpg .
 
 # 2. Decifra
@@ -485,13 +497,15 @@ passa dalle chiavi di Spaces. Dopo ogni esecuzione di `setup-backup-space.sh`
 (che lo controlla anche da sé):
 
 ```bash
-# Tutti e tre DEVONO rispondere 403
+# Tutti DEVONO rispondere 403
 curl -s -o /dev/null -w '%{http_code}\n' -X PUT --data prova \
     https://sito-savino-backups.fra1.digitaloceanspaces.com/prova-anonima.txt
 curl -s -o /dev/null -w '%{http_code}\n' \
     'https://sito-savino-backups.fra1.digitaloceanspaces.com/?list-type=2'
-curl -s -o /dev/null -w '%{http_code}\n' \
-    https://sito-savino-backups.fra1.digitaloceanspaces.com/db/.keep
+for k in db/.keep media/.keep checksums/.keep; do
+  curl -s -o /dev/null -w "%{http_code} $k\n" \
+    "https://sito-savino-backups.fra1.digitaloceanspaces.com/$k"
+done
 ```
 
 Un `200` su uno qualsiasi vuol dire che il bucket è aperto: controllare ACL
@@ -505,12 +519,23 @@ diventano mai "versioni precedenti": la vecchia regola
 giorni" erano per sempre. Dal 26/09/2026 `db/` ha `Expiration: 90 giorni`.
 
 ```bash
-aws --profile do-admin --endpoint-url https://fra1.digitaloceanspaces.com \
+aws --profile backup-admin --endpoint-url https://fra1.digitaloceanspaces.com \
     s3api get-bucket-lifecycle-configuration --bucket sito-savino-backups
 ```
 
 Dopo il primo giro utile (Spaces applica il lifecycle una volta al giorno)
 nessun oggetto di `db/` deve avere più di 91 giorni.
+
+> **Retention reale col versioning: non verificata.** Su S3, in un bucket
+> versionato `Expiration` non cancella: mette un *delete marker* e il dump
+> diventa versione precedente, tolta da `NoncurrentVersionExpiration` dopo
+> altri 90 giorni (quindi ~180 in tutto, con i marker che restano). La
+> documentazione di Spaces (S3 Compatibility, giugno 2026) dice solo
+> «time-based expiration and removing incomplete multipart uploads»: né il
+> comportamento sui bucket versionati né `ExpiredObjectDeleteMarker` sono
+> documentati, e lo script non li usa per non rischiare un `NotImplemented`.
+> Per saperlo: `s3api list-object-versions --prefix db/` e guardare se ci
+> sono versioni o marker più vecchi di 91 giorni.
 
 ### Trigger manuale dei workflow
 
@@ -597,7 +622,7 @@ restare più lunga del lock.
 
 ## Conformità allo standard
 
-Stato al 30/12/2026 rispetto a [`docs/STANDARD_BACKUP_LOG.md`](docs/STANDARD_BACKUP_LOG.md).
+Stato al 01/01/2027 rispetto a [`docs/STANDARD_BACKUP_LOG.md`](docs/STANDARD_BACKUP_LOG.md).
 Il sito è **del cliente** (Savino Del Bene Volley, account DigitalOcean della
 società): ciò che richiederebbe costi nuovi o dati su account di MV Consulting
 non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
@@ -607,8 +632,8 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 | 1 | 3 copie, 2 fornitori, 1 immutabile | ✅ DB: Spaces (DigitalOcean) + R2 (Cloudflare, bucket lock `retention-db` 90 gg) + backup gestito del cluster (7 gg). Media: produzione + Spaces + R2 (lock `retention-media` 30 gg). ⚠️ Intestatario dell'account R2 non documentato: **da decidere con il cliente / Marco** | Run 52667703431 (30/12): head-object riletto su Spaces e su R2, 16.480.625 B. Lock provato il 18/09 e l'1/10 (sopra e docs/INFRASTRUCTURE.md §9) |
 | 2 | Chiave dedicata, ruotabile, ≥2 copie fuori server | ⚠️ Dedicata: sì, passphrase GPG simmetrica `BACKUP_GPG_PASSPHRASE`, separata da `APP_KEY` (cifrata in `.do/app.yaml`, nessun codice le collega). Rotazione con versione nel nome (`k1`, `k2`): no. Seconda copia fuori da GitHub (password manager o PDF consegnato alla società): ✅ nel password manager dal 31/12/2026, provata aprendo il dump del giorno; la copia consegnata alla società resta da fare. `docs/INVENTARIO_CHIAVI.md`: assente. Non in perimetro (sito del cliente) | `backup-db.yml` passo «Dump…», `verifica-restore.yml` passo «Decifra»; secret aggiornato l'ultima volta il 27/06/2026 |
 | 3 | Prova di ripristino settimanale con confronto righe | ⚠️ Settimanale (lunedì) da **entrambe** le copie cloud, con checksum, decifratura e ripristino in un MySQL usa e getta: sì. Confronto delle righe per tabella con un conteggio salvato al dump (`*.counts.json`): no, i controlli sono a soglia (≥ 40 tabelle, tabelle chiave presenti e non vuote). Non in perimetro (sito del cliente) | Run 52302461664 (28/12, dopo #308): 79 tabelle, pages 40, players 55, site_settings 102, menu_items 74, su Spaces e su R2 |
-| 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg con la regola lifecycle da applicare a mano. ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili hanno una copia su R2, con lock di 365 gg **da applicare a mano** | [Conservazione e lock](#conservazione-e-lock) |
-| 5 | Stato leggibile senza dati personali | ✅ `GET /api/stato-backup`, schema del §5, solo date, esiti e dimensioni (si riempie dopo i passi manuali sul token) | `StatoDeiBackupLeggibileDaFuoriTest` (13 test, fra cui «non dice bucket, host né file») |
+| 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg (regola lifecycle applicata il 31/12/2026). ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili hanno una copia su R2, con lock `retention-mensili` di 365 gg e scadenza a 400 gg (applicati l'1/1/2027) | [Conservazione e lock](#conservazione-e-lock) |
+| 5 | Stato leggibile senza dati personali | ✅ `GET /api/stato-backup`, schema del §5, solo date, esiti e dimensioni; aggiornato dai workflow dall'1/1/2027 (run 53153722709: «Stato pubblico dei backup aggiornato»), le prove di ripristino arrivano dal primo giro di `verifica-restore.yml` | `StatoDeiBackupLeggibileDaFuoriTest` (13 test, fra cui «non dice bucket, host né file») |
 | 6 | Rosso se non arriva sul cloud | ✅ Esito rosso calcolato secondo il §6 su copie rilette dai workflow; job fallito → mail di GitHub e issue `backup`+`urgente`; badge nel README. Riga rossa nel riepilogo giornaliero (§9): il riepilogo non sta in questo repository, può leggere `/api/stato-backup` | Test del rosso: 26 ore, copia immutabile mancante, prova fallita, prova oltre 8 giorni |
 | 7 | Riapplicazione cancellazioni | ❌ Nessun registro delle cancellazioni (account chiusi da `/shop/account`, newsletter revocate). `activity_logs` registra le azioni dal pannello e sta nel DB: un ripristino lo riporta indietro con il resto. Non in perimetro (sito del cliente) | — |
 | 8 | Errori con avviso, audit log con conservazione, log persistenti | ⚠️ Errori: Sentry con avvisi, ma nell'organizzazione **di MV Consulting** `mv-consulting-5u` (progetti `sito-savino` e `sito-savino-browser`, PII disattivata): **da decidere con il cliente / Marco**. Errori dello scheduler via email (`AvvisoDelPianificatore`). Audit log: `activity_logs`, conservazione dichiarata **180 giorni** (`activity-log:prune --days=180`). Log Laravel: `LOG_CHANNEL=stderr` e nessun `log_destinations` in `.do/app.yaml`, quindi **persi a ogni riavvio o deploy**: **da decidere con il cliente / Marco** | `config/sentry.php`, `.do/app.yaml` (LOG_*), `routes/console.php` |

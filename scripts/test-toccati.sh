@@ -38,12 +38,13 @@ if [ -z "$test" ]; then
 fi
 
 echo "Test toccati ($(echo "$test" | wc -l | tr -d ' ')):"
-echo "$test" | sed 's/^/  /'
+mapfile -t toccati <<< "$test"
+printf '  %s\n' "${toccati[@]}"
 # Copia di phpunit.xml nella root (i percorsi restano relativi al repo) con le
 # sole suite sostituite dai file trovati.
 lista=.phpunit-toccati.xml
 trap 'rm -f "$lista"' EXIT
-file=$(echo "$test" | sed 's|.*|            <file>&</file>|')
+file=$(printf '            <file>%s</file>\n' "${toccati[@]}")
 python3 - "$lista" "$file" <<'PY'
 import re, sys
 s = open('phpunit.xml').read()

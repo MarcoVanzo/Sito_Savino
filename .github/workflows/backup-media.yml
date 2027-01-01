@@ -38,8 +38,9 @@ jobs:
     name: Sync Media Files
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # Il job non scrive su GitHub: le issue le apre il job di notifica.
     permissions:
-      issues: write
+      contents: read
 
     steps:
       # Solo lo script che aggiorna lo stato pubblico dei backup. Se non
@@ -58,9 +59,11 @@ jobs:
         # Installazione dai repository APT firmati di Ubuntu invece di
         # `curl … | sudo bash` (SonarCloud S8482/S6506): niente esecuzione di
         # artefatti scaricati non verificati e nessun rischio di redirect.
+        # --no-upgrade come negli altri workflow: senza, apt aggiornava anche
+        # pacchetti preinstallati (il mysql-server di #287 falliva così).
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq rclone
+          sudo apt-get install -y -qq --no-upgrade rclone
           rclone version
 
       # ---------------------------------------------------------------
@@ -99,8 +102,8 @@ jobs:
           sed -i 's/^          //' ~/.config/rclone/rclone.conf
 
           # Verifica che i remote funzionino
-          rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-prod OK" || { echo "❌ Remote do-prod fallito"; exit 1; }
-          rclone lsd "do-backup:${BACKUP_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-backup OK" || { echo "❌ Remote do-backup fallito"; exit 1; }
+          if rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote do-prod OK"; else echo "❌ Remote do-prod fallito"; exit 1; fi
+          if rclone lsd "do-backup:${BACKUP_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote do-backup OK"; else echo "❌ Remote do-backup fallito"; exit 1; fi
 
       # ---------------------------------------------------------------
       # 3. Conta file sorgente (pre-sync)
@@ -108,12 +111,17 @@ jobs:
       - name: Conta file sorgente
         id: pre_sync
         run: |
+          set -euo pipefail
           echo "📊 Conteggio file nel bucket di produzione..."
-          PROD_COUNT=$(rclone lsf "do-prod:${PROD_BUCKET}" --recursive 2>/dev/null | wc -l)
-          PROD_SIZE=$(rclone size "do-prod:${PROD_BUCKET}" --json 2>/dev/null | jq -r '.bytes // 0')
+          # Prima l'elenco, poi il conteggio: con `| wc -l` un elenco fallito
+          # (rete, credenziali) dava 0 file, la copia veniva saltata e il job
+          # finiva verde senza backup.
+          ELENCO=$(rclone lsf "do-prod:${PROD_BUCKET}" --recursive)
+          PROD_COUNT=$(grep -c . <<< "$ELENCO" || true)
+          PROD_SIZE=$(rclone size "do-prod:${PROD_BUCKET}" --json | jq -r '.bytes // 0')
           echo "prod_count=${PROD_COUNT}" >> "$GITHUB_OUTPUT"
           echo "prod_size=${PROD_SIZE}" >> "$GITHUB_OUTPUT"
-          echo "📁 File in produzione: ${PROD_COUNT} ($(numfmt --to=iec ${PROD_SIZE}))"
+          echo "📁 File in produzione: ${PROD_COUNT} ($(numfmt --to=iec "${PROD_SIZE}"))"
 
           # Se il bucket è vuoto, salta la sincronizzazione
           if [ "${PROD_COUNT}" -eq 0 ]; then
@@ -236,25 +244,34 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.DO_BACKUP_SPACES_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.DO_BACKUP_SPACES_SECRET }}
           AWS_DEFAULT_REGION: ${{ env.BACKUP_REGION }}
+          # Anno e mese dall'istante del manifest, non da un altro `date`: a
+          # cavallo della mezzanotte di fine mese il manifest del 31 finiva
+          # nella cartella del mese dopo.
+          TIMESTAMP: ${{ steps.manifest.outputs.timestamp }}
+          MANIFEST_FILE: ${{ steps.manifest.outputs.manifest_file }}
         run: |
-          YEAR=$(date -u +"%Y")
-          MONTH=$(date -u +"%m")
+          set -euo pipefail
+          : "${TIMESTAMP:?manca il timestamp del manifest}"
+          YEAR=${TIMESTAMP:0:4}
+          MONTH=${TIMESTAMP:5:2}
 
           aws s3 cp \
-            "${{ steps.manifest.outputs.manifest_file }}" \
-            "s3://${BACKUP_BUCKET}/media/_manifests/${YEAR}/${MONTH}/${{ steps.manifest.outputs.manifest_file }}" \
+            "${MANIFEST_FILE}" \
+            "s3://${BACKUP_BUCKET}/media/_manifests/${YEAR}/${MONTH}/${MANIFEST_FILE}" \
             --endpoint-url "${BACKUP_ENDPOINT}"
 
           aws s3 cp \
             rclone-sync.log \
-            "s3://${BACKUP_BUCKET}/media/_logs/${YEAR}/${MONTH}/sync-${{ steps.manifest.outputs.timestamp }}.log" \
+            "s3://${BACKUP_BUCKET}/media/_logs/${YEAR}/${MONTH}/sync-${TIMESTAMP}.log" \
             --endpoint-url "${BACKUP_ENDPOINT}"
 
           echo "✅ Manifest e log caricati."
 
       # Stato pubblico (/api/stato-backup): la copia su Spaces è finita.
+      # `always()`: senza, GitHub aggiunge `success()` e un upload del manifest
+      # fallito dopo una copia riuscita lascerebbe invecchiare la data.
       - name: Aggiorna lo stato pubblico dei backup
-        if: steps.copia_spaces.outcome == 'success'
+        if: always() && steps.copia_spaces.outcome == 'success'
         continue-on-error: true
         env:
           STATO_BACKUP_TOKEN: ${{ secrets.STATO_BACKUP_TOKEN }}
@@ -321,8 +338,9 @@ jobs:
     needs: backup-media
     if: needs.backup-media.result == 'success'
     timeout-minutes: 180
+    # Il job non scrive su GitHub: le issue le apre il job di notifica.
     permissions:
-      issues: write
+      contents: read
 
     env:
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -345,7 +363,7 @@ jobs:
         if: env.R2_ACCOUNT_ID != '' && env.R2_BUCKET != '' && env.R2_CHIAVI_PRESENTI == 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq rclone
+          sudo apt-get install -y -qq --no-upgrade rclone
           rclone version | head -1
 
       - name: Configura rclone
@@ -378,8 +396,8 @@ jobs:
 
           sed -i 's/^          //' ~/.config/rclone/rclone.conf
 
-          rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote do-prod OK" || { echo "❌ Remote do-prod fallito"; exit 1; }
-          rclone lsd "r2:${R2_BUCKET}" > /dev/null 2>&1 && echo "✅ Remote r2 OK" || { echo "❌ Remote r2 fallito"; exit 1; }
+          if rclone lsd "do-prod:${PROD_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote do-prod OK"; else echo "❌ Remote do-prod fallito"; exit 1; fi
+          if rclone lsd "r2:${R2_BUCKET}" > /dev/null 2>&1; then echo "✅ Remote r2 OK"; else echo "❌ Remote r2 fallito"; exit 1; fi
 
       # `--ignore-existing` non è un'ottimizzazione: con la regola di lock
       # attiva, riscrivere un file già copiato viene RIFIUTATO, e senza questa

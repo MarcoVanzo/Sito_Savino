@@ -92,6 +92,9 @@ Ripetute qui perché le sessioni cloud (telefono) vedono solo il repository.
 - App Platform, spec **autorevole** in `.do/app.yaml` (cosa si aggiunge dal
   pannello DO viene cancellato al deploy successivo). Deploy automatico da
   `main`, gated dalla CI. File su **Spaces** `fra1`.
+  - Rilanciare un deploy: «Re-run all jobs» sull'**ultima** run di `main`.
+    Il job `deploy` ricontrolla il turno e salta se c'è una run più recente;
+    rilanciare il solo job riusa gli esiti vecchi di `turno-deploy`.
 - **SSR attivo** (`INERTIA_SSR_ENABLED=true` sul web): `start.sh` avvia
   `node bootstrap/ssr/ssr.js` nello stesso container (127.0.0.1:13714, si
   riavvia da solo; caduto, Laravel serve la pagina senza SSR). Bundle da
@@ -285,7 +288,9 @@ Codice in `app/Services/Cev/`, test in `tests/Fixtures/Cev/`.
 - La nostra squadra si riconosce dal nome (`services.cev.nomi_della_societa`),
   non dal `TeamID`. Avversarie per nome esatto, create se mancano; loghi CEV no.
 - Portale irraggiungibile (5xx, timeout): `cev:sync` esce pulito e avvisa solo
-  dal terzo giro di fila (`GuastiDelPortaleCev`); gli altri errori subito.
+  dal dodicesimo giro di fila, poi ogni 24 (`GuastiDelPortaleCev`,
+  `services.cev.failure_alert_*`: il portale cade a tratti di ore e torna da
+  solo); gli altri errori subito.
 - Classifica: solo il girone della società. In pagina (`/stagione/cev`) gironi
   raggruppati per giornata; `games.phase` resta in inglese, tradotta in
   presentazione (`enums.game.phase`).

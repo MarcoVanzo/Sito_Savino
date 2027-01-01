@@ -82,9 +82,11 @@ done
 # --- Lista backup disponibili ---
 info "Recupero lista backup dal bucket '$BUCKET_NAME'..."
 
-BACKUPS=$(aws_cmd s3 ls "s3://${BUCKET_NAME}/db/" --recursive \
-    | grep '\.sql\.gz\.gpg$' \
-    | sort)
+# `aws s3 ls` esce con 1 su un prefisso vuoto (gestito sotto col messaggio).
+# Ordinate per chiave (il timestamp del dump), non per riga: la riga comincia
+# con la data di caricamento, e un dump vecchio ricaricato diventava «l'ultimo».
+ELENCO=$(aws_cmd s3 ls "s3://${BUCKET_NAME}/db/" --recursive) || [ $? -eq 1 ]
+BACKUPS=$(awk '$4 ~ /\.sql\.gz\.gpg$/' <<< "$ELENCO" | sort -k4,4 || true)
 
 if [[ -z "$BACKUPS" ]]; then
     error "Nessun backup trovato nel bucket!"
@@ -123,7 +125,8 @@ fi
 if [[ "$MODE" = "latest" ]]; then
     BACKUP_FILE=$(echo "$BACKUPS" | tail -1 | awk '{print $4}')
 elif [[ "$MODE" = "date" ]]; then
-    BACKUP_FILE=$(echo "$BACKUPS" | grep "$TARGET_DATE" | tail -1 | awk '{print $4}')
+    # Il giorno del dump, nella chiave: non quello del caricamento.
+    BACKUP_FILE=$(awk -v giorno="$TARGET_DATE" 'index($4, "/backup-" giorno) {print $4}' <<< "$BACKUPS" | tail -1)
 fi
 
 if [[ -z "$BACKUP_FILE" ]]; then
@@ -141,18 +144,18 @@ echo -e "${RED}Questo comando sovrascriverà il database target con il contenuto
 echo ""
 echo -e "  Backup: ${GREEN}$FILENAME${NC}"
 echo ""
-read -p "Inserisci i dati di connessione al database TARGET:"
+read -r -p "Inserisci i dati di connessione al database TARGET:"
 echo ""
-read -p "  Host MySQL: " DB_HOST
-read -p "  Porta:      " DB_PORT
-read -p "  Utente:     " DB_USER
-read -s -p "  Password:   " DB_PASSWORD
+read -r -p "  Host MySQL: " DB_HOST
+read -r -p "  Porta:      " DB_PORT
+read -r -p "  Utente:     " DB_USER
+read -r -s -p "  Password:   " DB_PASSWORD
 echo ""
-read -p "  Database:   " DB_NAME
+read -r -p "  Database:   " DB_NAME
 echo ""
 
 echo -e "${YELLOW}Stai per sovrascrivere il database '${DB_NAME}' su '${DB_HOST}:${DB_PORT}'.${NC}"
-read -p "Sei sicuro? Digita 'SI-RESTORE' per confermare: " CONFIRM
+read -r -p "Sei sicuro? Digita 'SI-RESTORE' per confermare: " CONFIRM
 
 if [[ "$CONFIRM" != "SI-RESTORE" ]]; then
     info "Restore annullato dall'utente."
@@ -166,15 +169,19 @@ ok "Download completato: $(du -h "${WORK_DIR}/${FILENAME}" | cut -f1)"
 
 # --- Step 2: Decifratura ---
 info "Step 2/4 — Decifratura GPG..."
-read -s -p "Inserisci la passphrase GPG: " GPG_PASSPHRASE
+read -r -s -p "Inserisci la passphrase GPG: " GPG_PASSPHRASE
 echo ""
 
 DECRYPTED="${WORK_DIR}/${FILENAME%.gpg}"
-gpg --decrypt \
+# La passphrase da un descrittore, non dalla riga di comando (visibile in `ps`).
+if ! gpg --decrypt \
     --batch \
-    --passphrase "$GPG_PASSPHRASE" \
+    --passphrase-fd 3 \
     --output "$DECRYPTED" \
-    "${WORK_DIR}/${FILENAME}" 2>/dev/null
+    "${WORK_DIR}/${FILENAME}" 3<<< "$GPG_PASSPHRASE" 2>/dev/null; then
+    error "Decifratura fallita! Passphrase errata?"
+    exit 1
+fi
 
 ok "Decifratura completata."
 
@@ -187,14 +194,14 @@ ok "File SQL pronto: $(du -h "$SQL_FILE" | cut -f1)"
 # --- Step 4: Import ---
 info "Step 4/4 — Import nel database '$DB_NAME'..."
 
-mysql \
+# Dentro l'if: con `set -e` un import fallito fermava lo script prima del
+# messaggio d'errore.
+if mysql \
     --host="$DB_HOST" \
     --port="$DB_PORT" \
     --user="$DB_USER" \
     --password="$DB_PASSWORD" \
-    "$DB_NAME" < "$SQL_FILE"
-
-if [[ $? -eq 0 ]]; then
+    "$DB_NAME" < "$SQL_FILE"; then
     echo ""
     echo "============================================="
     echo -e "${GREEN}  ✅ RESTORE COMPLETATO CON SUCCESSO${NC}"

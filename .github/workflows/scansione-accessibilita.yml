@@ -175,7 +175,7 @@ jobs:
           # Se il sito non risponde entro un minuto si ferma qui, con il log
           # del server, invece di far partire la scansione su pagine in errore.
           pronto=0
-          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8000/recesso && pronto=1 && break; sleep 2; done
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8000/recesso && pronto=1 && break; sleep 2; done
           if [ "$pronto" != 1 ]; then tail -50 serve.log; tail -80 storage/logs/laravel.log 2>/dev/null; exit 1; fi
           node scripts/scansione-accessibilita.mjs \
             --url=http://127.0.0.1:8000 \
