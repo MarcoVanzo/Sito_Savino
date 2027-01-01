@@ -257,8 +257,15 @@ jobs:
       # in coda dietro un deploy in corso per minuti, e intanto su main può
       # arrivare un altro commit. App Platform compilerebbe quello, prima dei
       # suoi test. Vale anche per un «Re-run» del solo deploy, che riusa il
-      # turno calcolato alla prima esecuzione. Ricontrollare qui non riapre il
-      # problema del 28/12: nel gruppo non si annulla più nessuno.
+      # turno calcolato alla prima esecuzione.
+      #
+      # Nel gruppo un deploy in corso non si annulla, ma resta un solo deploy
+      # in attesa: quello che arriva dopo prende il posto di quello che
+      # aspettava. Nel flusso normale chi arriva dopo è la run più recente, ed
+      # è giusto così. Per rilanciare a mano un deploy si usa «Re-run all jobs»
+      # sull'ultima run di main (ricalcola il turno): il «Re-run» del solo
+      # deploy di una run vecchia scalzerebbe quello in attesa di una run più
+      # nuova, e poi qui si farebbe da parte, lasciando main senza deploy.
       - name: Ricontrolla il turno
         id: turno
         env:
