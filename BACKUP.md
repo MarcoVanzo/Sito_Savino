@@ -621,10 +621,10 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 | Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, applicata il 31/12/2026) | nessuno: la copia protetta è su R2 | 12 mensili: ok |
 | Spaces `sito-savino-backups` | `media/` | cumulativo; versioni sovrascritte 30 gg, manifest 90 gg | nessuno | — |
 | R2 `sito-savino-backup-offsite` | `db/` | lifecycle 100 gg | lock `retention-db` 90 gg | lock più lungo dei 30 consigliati: resta così (non si accorcia) |
-| R2 `sito-savino-backup-offsite` | `db-mensili/` | lifecycle 400 gg, **da applicare** | lock `retention-mensili` 365 gg, **da applicare** | 12 mensili con lock: ok una volta applicate le regole |
+| R2 `sito-savino-backup-offsite` | `db-mensili/` | lifecycle `scadenza-mensili` 400 gg (applicata l'1/1/2027) | lock `retention-mensili` 365 gg (applicato l'1/1/2027) | 12 mensili con lock: ok |
 | R2 `sito-savino-backup-offsite` | `media/` | senza scadenza | lock `retention-media` 30 gg | ok |
 
-Regole per i mensili su R2, da applicare una volta sola. Il lock vale anche per i
+Regole per i mensili su R2, applicate l'1/1/2027 (una volta sola, non ripeterle). Il lock vale anche per i
 file già presenti: da quel momento nessuno può cancellarli per un anno.
 
 ```bash
