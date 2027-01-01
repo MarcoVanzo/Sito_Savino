@@ -345,12 +345,18 @@ jobs:
           PREFISSO="db-mensili/${MESE}/"
 
           # `aws s3 ls` esce con 1 su un prefisso vuoto: il primo giorno del
-          # mese è il caso normale, non un errore.
+          # mese è il caso normale, non un errore. Gli altri codici (254 il
+          # servizio ha risposto male, 255 errore generico) fermano il passo:
+          # letti come «vuoto», facevano nascere un secondo mensile nello
+          # stesso mese, poi copiato su R2 e bloccato per un anno.
           elenca() {
-            aws s3 ls "s3://${BUCKET_NAME}/$1" --endpoint-url "${SPACES_ENDPOINT}" || true
+            aws s3 ls "s3://${BUCKET_NAME}/$1" --endpoint-url "${SPACES_ENDPOINT}" || [ $? -eq 1 ]
           }
 
-          PRESENTI=$(elenca "$PREFISSO" | grep -c '\.sql\.gz\.gpg$' || true)
+          # Prima l'elenco, poi il conteggio: con `set -e` un elenco fallito
+          # ferma qui, il `|| true` copre solo il `grep -c` senza righe.
+          ELENCO_DEL_MESE=$(elenca "$PREFISSO")
+          PRESENTI=$(grep -c '\.sql\.gz\.gpg$' <<< "$ELENCO_DEL_MESE" || true)
 
           # Prima il checksum, poi il dump: il mensile «c'è» quando c'è il
           # dump, e se la seconda copia fallisce il giorno dopo si riparte da
@@ -384,7 +390,8 @@ jobs:
           echo "✅ Copia mensile ${MESE} verificata (${DIMENSIONE} bytes)."
           echo "mese=${MESE}" >> "$GITHUB_OUTPUT"
 
-          MESI=$(elenca "db-mensili/" | grep -c ' PRE ' || true)
+          ELENCO_DEI_MESI=$(elenca "db-mensili/")
+          MESI=$(grep -c ' PRE ' <<< "$ELENCO_DEI_MESI" || true)
           echo "🗂️ Mesi conservati: ${MESI}"
           # Con la scadenza a 400 giorni ne restano 13 o 14 (12 mensili più
           # quello in corso, più uno che scade entro pochi giorni).
