@@ -108,12 +108,17 @@ jobs:
       - name: Conta file sorgente
         id: pre_sync
         run: |
+          set -euo pipefail
           echo "📊 Conteggio file nel bucket di produzione..."
-          PROD_COUNT=$(rclone lsf "do-prod:${PROD_BUCKET}" --recursive 2>/dev/null | wc -l)
-          PROD_SIZE=$(rclone size "do-prod:${PROD_BUCKET}" --json 2>/dev/null | jq -r '.bytes // 0')
+          # Prima l'elenco, poi il conteggio: con `| wc -l` un elenco fallito
+          # (rete, credenziali) dava 0 file, la copia veniva saltata e il job
+          # finiva verde senza backup.
+          ELENCO=$(rclone lsf "do-prod:${PROD_BUCKET}" --recursive)
+          PROD_COUNT=$(grep -c . <<< "$ELENCO" || true)
+          PROD_SIZE=$(rclone size "do-prod:${PROD_BUCKET}" --json | jq -r '.bytes // 0')
           echo "prod_count=${PROD_COUNT}" >> "$GITHUB_OUTPUT"
           echo "prod_size=${PROD_SIZE}" >> "$GITHUB_OUTPUT"
-          echo "📁 File in produzione: ${PROD_COUNT} ($(numfmt --to=iec ${PROD_SIZE}))"
+          echo "📁 File in produzione: ${PROD_COUNT} ($(numfmt --to=iec "${PROD_SIZE}"))"
 
           # Se il bucket è vuoto, salta la sincronizzazione
           if [ "${PROD_COUNT}" -eq 0 ]; then
