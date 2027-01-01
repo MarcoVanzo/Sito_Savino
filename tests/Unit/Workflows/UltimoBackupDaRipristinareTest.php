@@ -3,6 +3,7 @@
 namespace Tests\Unit\Workflows;
 
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -51,12 +52,38 @@ class UltimoBackupDaRipristinareTest extends TestCase
         $this->assertStringContainsString('Nessun backup trovato', $esito['output']);
     }
 
-    /** @return array{esito: int, output: string, uscite: array<string, string>} */
-    private function trova(): array
+    #[Test]
+    public function con_il_prefisso_vuoto_lo_dice(): void
+    {
+        File::ensureDirectoryExists($this->s3.'/'.self::BUCKET);
+
+        $esito = $this->trova();
+
+        $this->assertSame(1, $esito['esito']);
+        $this->assertStringContainsString('Nessun backup trovato', $esito['output']);
+    }
+
+    #[Test]
+    public function un_elenco_fallito_non_passa_per_bucket_vuoto(): void
+    {
+        $this->mettiNelBucket(self::BUCKET, $this->chiave(now()->utc()->subHours(2)), 'dump');
+
+        $esito = $this->trova(['LS_GUASTO' => '1']);
+
+        $this->assertNotSame(0, $esito['esito']);
+        $this->assertStringNotContainsString('Nessun backup trovato', $esito['output']);
+    }
+
+    /**
+     * @param  array<string, string>  $ambiente
+     * @return array{esito: int, output: string, uscite: array<string, string>}
+     */
+    private function trova(array $ambiente = []): array
     {
         return $this->eseguiIlPasso('verifica-restore.yml', 'verifica', 'ultimo', [
             'BUCKET' => self::BUCKET,
             'ENDPOINT' => 'https://spaces.invalid',
+            ...$ambiente,
         ]);
     }
 

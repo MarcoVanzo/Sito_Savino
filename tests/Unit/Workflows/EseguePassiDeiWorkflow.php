@@ -108,6 +108,8 @@ trait EseguePassiDeiWorkflow
         $processo = new Process(['bash', base_path('scripts/'.$script), ...$argomenti], $this->s3.'/.lavoro', [
             'PATH' => base_path('tests/Fixtures/Workflows/bin').':'.getenv('PATH'),
             'FAKE_S3' => $this->s3,
+            // Il profilo di chi lancia i test non entra negli script.
+            'AWS_PROFILE' => false,
             ...$ambiente,
         ]);
         $processo->setInput($input)->setTimeout(60)->run();

@@ -78,6 +78,35 @@ class ScriptDiVerificaDelBackupTest extends TestCase
         $this->assertStringContainsString('Nessun backup trovato', $esito['output']);
     }
 
+    #[Test]
+    public function un_elenco_fallito_non_passa_per_bucket_vuoto(): void
+    {
+        $this->dump('2027/01/backup-2027-01-01T030000Z', '2027-01-01 03:05:00');
+
+        $esito = $this->eseguiLoScript('verify-backup.sh', [], self::PASSPHRASE."\n", [
+            'GNUPGHOME' => $this->gnupg,
+            'LS_GUASTO' => '1',
+        ]);
+
+        $this->assertNotSame(0, $esito['esito']);
+        $this->assertStringNotContainsString('Nessun backup trovato', $esito['output']);
+    }
+
+    #[Test]
+    public function restore_elenca_i_backup_in_ordine_di_nome(): void
+    {
+        $this->dump('2027/01/backup-2027-01-01T030000Z', '2027-01-01 03:05:00');
+        $this->dump('2026/11/backup-2026-11-01T030000Z', '2027-01-01 10:00:00');
+
+        $esito = $this->eseguiLoScript('restore-db.sh');
+
+        $this->assertSame(0, $esito['esito'], $esito['output']);
+        $this->assertLessThan(
+            strpos($esito['output'], 'backup-2027-01-01T030000Z'),
+            strpos($esito['output'], 'backup-2026-11-01T030000Z'),
+        );
+    }
+
     /** Un dump cifrato come lo cifra backup-db.yml, con il suo `.sha256`. */
     private function dump(string $percorso, string $caricatoIl): void
     {
