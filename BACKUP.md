@@ -293,9 +293,11 @@ db-mensili/YYYY-MM/backup-YYYY-MM-DDTHHMMSSZ.sql.gz.gpg (+ .sha256)
   più quello in corso, §4 dello standard: scadenza 13 mesi), da applicare a mano
   una volta rilanciando lo script (vedi [Conservazione e lock](#conservazione-e-lock)).
   Se risultano più di 14 mesi, il workflow scrive un avviso.
-- **Solo su Spaces**, non su R2: Spaces è nell'abbonamento della società con
-  ampio margine (vedi [Costi](#costi)); R2 è già oltre i 10 GB gratuiti e
-  l'intestatario dell'account non è documentato.
+- **Anche su R2**, passo «Copia dei mensili su Cloudflare R2»: stesso percorso nel
+  bucket offsite. Il passo controlla gli ultimi 12 mesi più quello in corso, copia
+  solo i file mancanti (dopo aver verificato lo SHA-256) e confronta le dimensioni.
+  Non riscrive mai un file già presente. Le copie diventano non cancellabili solo
+  con la regola di lock (vedi [Conservazione e lock](#conservazione-e-lock)).
 
 Ripristino da un mensile: come il restore manuale più sotto, con il percorso
 `s3://sito-savino-backups/db-mensili/YYYY-MM/…`; `scripts/restore-db.sh` e
@@ -518,14 +520,14 @@ Vai su **GitHub → Actions → Backup Database (o Media) → Run workflow** per
 
 ## Costi
 
-Nessun costo aggiunto dai backup mensili né dallo stato: tutto sta in servizi
-che la società paga già.
+I backup mensili aggiungono al massimo ~$0,22 l'anno (la copia su R2); lo stato
+non aggiunge niente.
 
 | Elemento | Costo |
 |----------|-------|
 | DO Spaces: abbonamento dell'account DigitalOcean della società, **250 GB + 1 TB di traffico per tutti i bucket** (docs/INFRASTRUCTURE.md §8) | $5,00/mese (già in essere) |
 | Spaces oltre i 250 GB | $0,02/GB (non raggiunto, vedi sotto) |
-| Cloudflare R2: 10 GB gratuiti, poi a consumo | stimato ~$0,05/mese (già in essere, vedi sotto) |
+| Cloudflare R2: 10 GB gratuiti, poi a consumo | stimato ~$0,05/mese, ~$0,07 dal 15/03/2027 con la nuova tariffa (vedi sotto) |
 | GitHub Actions | gratuito (repository pubblico) |
 | Stato `/api/stato-backup` | 0: una rotta dell'app esistente e poche righe nello store `persistente` |
 
@@ -543,10 +545,12 @@ aggiuntivo $0**. La copia è lato server (nessun traffico in uscita) e Spaces no
 fa pagare le richieste. Il margine finisce solo se l'intero account supera i
 250 GB, cioè con oltre 220 GB di media in più.
 
-**Perché non anche su R2.** R2 contiene già ~13,3 GB (media 11,77 + `db/` ~100
-dump), oltre i 10 GB gratuiti: ogni GB in più costa ($0,015/GB-mese). Inoltre
-l'intestatario dell'account Cloudflare non è documentato (vedi
-[Conformità](#conformità-allo-standard)).
+**Mensili su R2 (calcolo dell'1/1/2027).** 14 copie da 18-21 MB sono 0,25-0,30 GB,
+0,42 GB con dump da 30 MB. Cloudflare arrotonda al GB intero e dal 15/03/2027 la
+tariffa passa da $0,015 a $0,0185 per GB-mese: nel caso peggiore è 1 GB in più,
+**$0,0185 al mese**. R2 contiene già ~13,3 GB (stima: media 11,77 + `db/` ~100
+dump), oltre i 10 GB gratuiti. L'intestatario dell'account Cloudflare resta da
+documentare (vedi [Conformità](#conformità-allo-standard)).
 
 ---
 
@@ -603,7 +607,7 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 | 1 | 3 copie, 2 fornitori, 1 immutabile | ✅ DB: Spaces (DigitalOcean) + R2 (Cloudflare, bucket lock `retention-db` 90 gg) + backup gestito del cluster (7 gg). Media: produzione + Spaces + R2 (lock `retention-media` 30 gg). ⚠️ Intestatario dell'account R2 non documentato: **da decidere con il cliente / Marco** | Run 52667703431 (30/12): head-object riletto su Spaces e su R2, 16.480.625 B. Lock provato il 18/09 e l'1/10 (sopra e docs/INFRASTRUCTURE.md §9) |
 | 2 | Chiave dedicata, ruotabile, ≥2 copie fuori server | ⚠️ Dedicata: sì, passphrase GPG simmetrica `BACKUP_GPG_PASSPHRASE`, separata da `APP_KEY` (cifrata in `.do/app.yaml`, nessun codice le collega). Rotazione con versione nel nome (`k1`, `k2`): no. Seconda copia fuori da GitHub (password manager o PDF consegnato alla società): ✅ nel password manager dal 31/12/2026, provata aprendo il dump del giorno; la copia consegnata alla società resta da fare. `docs/INVENTARIO_CHIAVI.md`: assente. Non in perimetro (sito del cliente) | `backup-db.yml` passo «Dump…», `verifica-restore.yml` passo «Decifra»; secret aggiornato l'ultima volta il 27/06/2026 |
 | 3 | Prova di ripristino settimanale con confronto righe | ⚠️ Settimanale (lunedì) da **entrambe** le copie cloud, con checksum, decifratura e ripristino in un MySQL usa e getta: sì. Confronto delle righe per tabella con un conteggio salvato al dump (`*.counts.json`): no, i controlli sono a soglia (≥ 40 tabelle, tabelle chiave presenti e non vuote). Non in perimetro (sito del cliente) | Run 52302461664 (28/12, dopo #308): 79 tabelle, pages 40, players 55, site_settings 102, menu_items 74, su Spaces e su R2 |
-| 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg con la regola lifecycle da applicare a mano. ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili **non hanno lock** né protezione dalla cancellazione su Spaces (chiave limitata al bucket, senza policy, dal 31/12/2026): metterli su R2 costerebbe e l'account non è documentato | [Conservazione e lock](#conservazione-e-lock) |
+| 4 | 30 giornalieri + 12 mensili, lock coerente | ✅ Giornalieri: 90 gg su Spaces e R2 (più dei 30). Mensili: 12 su Spaces sotto `db-mensili/` (dal 30/12/2026), scadenza 400 gg con la regola lifecycle da applicare a mano. ⚠️ Lock: `db/` su R2 è 90 gg, più lungo dei 30 consigliati: **non si tocca**. I mensili hanno una copia su R2, con lock di 365 gg **da applicare a mano** | [Conservazione e lock](#conservazione-e-lock) |
 | 5 | Stato leggibile senza dati personali | ✅ `GET /api/stato-backup`, schema del §5, solo date, esiti e dimensioni (si riempie dopo i passi manuali sul token) | `StatoDeiBackupLeggibileDaFuoriTest` (13 test, fra cui «non dice bucket, host né file») |
 | 6 | Rosso se non arriva sul cloud | ✅ Esito rosso calcolato secondo il §6 su copie rilette dai workflow; job fallito → mail di GitHub e issue `backup`+`urgente`; badge nel README. Riga rossa nel riepilogo giornaliero (§9): il riepilogo non sta in questo repository, può leggere `/api/stato-backup` | Test del rosso: 26 ore, copia immutabile mancante, prova fallita, prova oltre 8 giorni |
 | 7 | Riapplicazione cancellazioni | ❌ Nessun registro delle cancellazioni (account chiusi da `/shop/account`, newsletter revocate). `activity_logs` registra le azioni dal pannello e sta nel DB: un ripristino lo riporta indietro con il resto. Non in perimetro (sito del cliente) | — |
@@ -614,16 +618,24 @@ non è stato fatto ed è indicato come «non in perimetro (sito del cliente)».
 | Destinazione | Prefisso | Conservazione | Protezione | Rispetto allo standard |
 |---|---|---|---|---|
 | Spaces `sito-savino-backups` | `db/` | 90 gg (lifecycle `Expiration`) | nessuno (chiave limitata al bucket; versioning) | giornalieri ≥ 30: ok |
-| Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, applicata il 31/12/2026) | nessuno, e nessuna copia su R2 | 12 mensili: ok; senza lock |
+| Spaces `sito-savino-backups` | `db-mensili/` | 400 gg (lifecycle `db-mensili-retention-400days`, applicata il 31/12/2026) | nessuno: la copia protetta è su R2 | 12 mensili: ok |
 | Spaces `sito-savino-backups` | `media/` | cumulativo; versioni sovrascritte 30 gg, manifest 90 gg | nessuno | — |
 | R2 `sito-savino-backup-offsite` | `db/` | lifecycle 100 gg | lock `retention-db` 90 gg | lock più lungo dei 30 consigliati: resta così (non si accorcia) |
+| R2 `sito-savino-backup-offsite` | `db-mensili/` | lifecycle 400 gg, **da applicare** | lock `retention-mensili` 365 gg, **da applicare** | 12 mensili con lock: ok una volta applicate le regole |
 | R2 `sito-savino-backup-offsite` | `media/` | senza scadenza | lock `retention-media` 30 gg | ok |
 
-Regole proposte, **da non applicare senza una decisione** (costano e dipendono
-dall'account R2): su un bucket nuovo, `retention-db` a 30 gg con scadenza a 31;
-se i mensili andassero anche su R2,
-`npx wrangler r2 bucket lock add <bucket> --name retention-mensili --prefix db-mensili/ --retention-days 365`
-più `npx wrangler r2 bucket lifecycle add <bucket> scadenza-mensili db-mensili/ --expire-days 400`.
+Regole per i mensili su R2, da applicare una volta sola. Il lock vale anche per i
+file già presenti: da quel momento nessuno può cancellarli per un anno.
+
+```bash
+npx wrangler r2 bucket lock add sito-savino-backup-offsite \
+  --name retention-mensili --prefix db-mensili/ --retention-days 365
+npx wrangler r2 bucket lifecycle add sito-savino-backup-offsite \
+  scadenza-mensili db-mensili/ --expire-days 400
+```
+
+Regola proposta, **da non applicare senza una decisione**: su un bucket nuovo,
+`retention-db` a 30 gg con scadenza a 31.
 
 Dopo aver applicato la regola dei mensili va verificato, come già per `db/`
 («Verifica che la retention scada davvero»), che la scadenza funzioni. Se non scadessero si accumulerebbero ~30 MB al mese:
